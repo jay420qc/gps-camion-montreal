@@ -246,8 +246,16 @@ const applyLanguage = () => {
     ? tr('Circulation et incidents TomTom en direct, plus travaux et avertissements officiels du MTMD.', 'Live TomTom traffic and incidents, plus official MTMD construction and warnings.')
     : tr('Travaux et avertissements officiels du MTMD. Aucune vitesse de congestion en direct configurée.', 'Official MTMD construction and warnings. Live congestion speeds are not configured.'));
   attr('.route-sheet', 'aria-label', tr('État du trajet', 'Trip status'));
-  set('#route-state-text', tr('Prêt à préparer le trajet', 'Ready to plan your trip'));
-  if (message.textContent.startsWith('Choisis une destination')) {
+  set('#route-state-text', navigationActive
+    ? tr('Navigation en cours', 'Navigation in progress')
+    : routeCalculated
+    ? tr('Trajet prêt à confirmer', 'Route ready to confirm')
+    : searchMode === 'origin'
+    ? tr('Choisis un point de départ', 'Choose a starting point')
+    : origin && destination
+    ? tr('Départ et destination définis', 'Start and destination set')
+    : tr('Prêt à préparer le trajet', 'Ready to plan your trip'));
+  if (!routeCalculated && !navigationActive) {
     message.textContent = tr('Choisis une destination ou appuie sur le bouton de localisation.', 'Choose a destination or tap the location button.');
   }
   set('.route-badge', tr('CAMION 20 PI', '20 FT TRUCK'));
