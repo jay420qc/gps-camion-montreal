@@ -717,7 +717,7 @@ const requestValhallaRoute = async (from, blockedFeatures = [], mode = routeMode
   const costing = mode === 'car' ? 'auto' : 'truck';
   const request = {
     locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
-    costing, units: 'kilometers', language: language === 'fr' ? 'fr-FR' : 'en-US',
+    costing, units: 'kilometers', language: language === 'fr' ? 'fr-CA' : 'en-US',
     ...(mode === 'truck' ? { costing_options: { truck: {
       height: profile.height * 0.3048, width: profile.width * 0.0254,
       length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
