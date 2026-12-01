@@ -1,0 +1,826 @@
+import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import './style.css';
+
+setWorkerUrl(workerUrl);
+
+const montreal = [-73.5673, 45.5019];
+const map = new MapLibreMap({
+  container: 'map', center: montreal, zoom: 11.5, minZoom: 4, maxZoom: 18,
+  style: {
+    version: 8,
+    sources: { osm: {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+    } },
+    layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
+  },
+  attributionControl: true,
+});
+map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+
+const truckLayerToggle = document.querySelector('#truck-layer-toggle');
+const truckLegend = document.querySelector('#truck-legend');
+const truckLegendClose = document.querySelector('#truck-legend-close');
+const trafficLayerToggle = document.querySelector('#traffic-layer-toggle');
+const trafficLegend = document.querySelector('#traffic-legend');
+const mtmdTrafficTileUrl = (cacheKey = Math.floor(Date.now() / 600_000)) => `https://ws.mapserver.transports.gouv.qc.ca/swtq?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=chantiers_mtmdet,evenements&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&refresh=${cacheKey}`;
+map.once('load', () => {
+  map.addSource('truck-network-source', {
+    type: 'raster',
+    tiles: [
+      'https://ws.mapserver.transports.gouv.qc.ca/swtq?service=WMS&version=1.1.1&request=GetMap&layers=aq_camion&styles=default&format=image/png&transparent=true&srs=EPSG:3857&bbox={bbox-epsg-3857}&width=256&height=256',
+    ],
+    tileSize: 256,
+    attribution: '© <a href="https://www.donneesquebec.ca/recherche/dataset/reseau-camionnage">Réseau de camionnage · MTMD Québec</a>',
+  });
+  map.addLayer({
+    id: 'truck-network-layer',
+    type: 'raster',
+    source: 'truck-network-source',
+    layout: { visibility: 'none' },
+    paint: { 'raster-opacity': 0.88 },
+  });
+  truckLayerToggle.disabled = false;
+
+  map.addSource('mtmd-live-events-source', {
+    type: 'raster',
+    tiles: [mtmdTrafficTileUrl()],
+    tileSize: 256,
+    attribution: '© <a href="https://www.donneesquebec.ca/recherche/dataset/travaux-routiers">Travaux routiers</a> et <a href="https://www.donneesquebec.ca/recherche/dataset/avertissement-routier">avertissements routiers · MTMD Québec</a>',
+  });
+  map.addLayer({
+    id: 'mtmd-live-events-layer',
+    type: 'raster',
+    source: 'mtmd-live-events-source',
+    layout: { visibility: 'none' },
+    paint: { 'raster-opacity': 0.92 },
+  });
+
+  map.addSource('planned-route-source', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+    attribution: 'Calcul routier © <a href="https://valhalla.github.io/valhalla/">Valhalla</a>',
+  });
+  map.addLayer({
+    id: 'planned-route-casing',
+    type: 'line',
+    source: 'planned-route-source',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#fffefa', 'line-width': 9, 'line-opacity': 0.96 },
+  });
+  map.addLayer({
+    id: 'planned-route-line',
+    type: 'line',
+    source: 'planned-route-source',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#216b63', 'line-width': 5, 'line-opacity': 0.96 },
+  });
+  trafficLayerToggle.querySelector('.traffic-label').textContent = 'Entraves en direct';
+  trafficLayerToggle.disabled = false;
+});
+
+truckLayerToggle.addEventListener('click', () => {
+  if (!map.getLayer('truck-network-layer')) return;
+  const isVisible = map.getLayoutProperty('truck-network-layer', 'visibility') === 'visible';
+  map.setLayoutProperty('truck-network-layer', 'visibility', isVisible ? 'none' : 'visible');
+  truckLayerToggle.setAttribute('aria-pressed', String(!isVisible));
+  truckLegend.hidden = isVisible;
+});
+
+truckLegendClose.addEventListener('click', () => { truckLegend.hidden = true; });
+
+trafficLayerToggle.addEventListener('click', () => {
+  if (!map.getLayer('mtmd-live-events-layer')) return;
+  const isVisible = map.getLayoutProperty('mtmd-live-events-layer', 'visibility') === 'visible';
+  const willBeVisible = !isVisible;
+  map.setLayoutProperty('mtmd-live-events-layer', 'visibility', willBeVisible ? 'visible' : 'none');
+  trafficLayerToggle.setAttribute('aria-pressed', String(willBeVisible));
+  trafficLegend.hidden = !willBeVisible;
+  trafficLegend.querySelector('.traffic-description').textContent = 'Travaux et avertissements officiels du MTMD. Cette couche ne montre pas les vitesses de congestion.';
+  if (willBeVisible) map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
+});
+document.querySelector('#traffic-legend-close').addEventListener('click', () => { trafficLegend.hidden = true; });
+
+window.setInterval(() => {
+  if (map.getLayer('mtmd-live-events-layer')
+    && map.getLayoutProperty('mtmd-live-events-layer', 'visibility') === 'visible') {
+    map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
+  }
+}, 600_000);
+
+const message = document.querySelector('#message');
+const locateButton = document.querySelector('#locate');
+let positionMarker;
+let destinationMarker;
+let origin = null;
+let destination = null;
+
+const originLabel = document.querySelector('#route-origin');
+const destinationLabel = document.querySelector('#route-destination');
+const routeStateText = document.querySelector('#route-state-text');
+const routeOriginPicker = document.querySelector('#route-origin-picker');
+const routeDestinationPicker = document.querySelector('#route-destination-picker');
+const routeConfirmButton = document.querySelector('#route-confirm');
+const routeSummary = document.querySelector('#route-summary');
+const routeSheet = document.querySelector('.route-sheet');
+const navigationPanel = document.querySelector('#navigation-panel');
+const navigationInstruction = document.querySelector('#nav-instruction');
+const navigationDistance = document.querySelector('#nav-distance');
+const navigationEta = document.querySelector('#nav-eta');
+const navigationRemaining = document.querySelector('#nav-remaining');
+const navigationRecalculate = document.querySelector('#nav-recalculate');
+const navigationStop = document.querySelector('#nav-stop');
+let routeCalculated = false;
+let navigationActive = false;
+let activeRoute = null;
+let routeSteps = [];
+let currentStepIndex = 0;
+let lastSpokenStep = -1;
+let lastGpsPoint = null;
+let gpsWatchId = null;
+let refreshRouteTimer = null;
+let screenWakeLock = null;
+let rerouteInFlight = false;
+let offRouteReadings = 0;
+let lastRerouteAt = 0;
+const emptyRoute = { type: 'FeatureCollection', features: [] };
+const updateRouteButton = () => {
+  routeConfirmButton.disabled = !(origin && destination);
+  routeConfirmButton.textContent = routeCalculated
+    ? 'Démarrer la navigation'
+    : 'Confirmer et calculer le trajet';
+};
+const clearPlannedRoute = () => {
+  if (navigationActive) stopNavigation();
+  routeCalculated = false;
+  activeRoute = null;
+  routeSteps = [];
+  routeSummary.hidden = true;
+  navigationPanel.hidden = true;
+  routeSheet.classList.remove('navigation-active');
+  const source = map.getSource('planned-route-source');
+  if (source) source.setData(emptyRoute);
+  updateRouteButton();
+};
+const savedOrigin = localStorage.getItem('truck-origin-v1');
+if (savedOrigin) {
+  try {
+    origin = JSON.parse(savedOrigin);
+    positionMarker = new Marker({ color: '#4c876a' }).setLngLat(origin.coordinates).addTo(map);
+    originLabel.textContent = origin.label;
+  } catch {
+    localStorage.removeItem('truck-origin-v1');
+  }
+}
+
+const destinationForm = document.querySelector('#destination-search');
+const destinationQuery = document.querySelector('#destination-query');
+const destinationResults = document.querySelector('#destination-results');
+let searchMode = 'destination';
+const setSearchMode = (mode) => {
+  searchMode = mode;
+  destinationQuery.placeholder = mode === 'origin' ? 'Rechercher le point de départ…' : 'Où va-t-on ? Adresse ou lieu';
+  destinationForm.querySelector('button[type="submit"]').setAttribute(
+    'aria-label', mode === 'origin' ? 'Rechercher le point de départ' : 'Rechercher la destination',
+  );
+  routeStateText.textContent = mode === 'origin' ? 'Choisis un point de départ' : 'Choisis une destination';
+  destinationResults.hidden = true;
+  destinationQuery.focus({ preventScroll: true });
+};
+routeOriginPicker.addEventListener('click', () => setSearchMode('origin'));
+routeDestinationPicker.addEventListener('click', () => setSearchMode('destination'));
+const savedDestination = localStorage.getItem('truck-destination-v1');
+if (savedDestination) {
+  try {
+    destination = JSON.parse(savedDestination);
+    destinationMarker = new Marker({ color: '#d2754f' }).setLngLat(destination.coordinates).addTo(map);
+    destinationLabel.textContent = destination.label;
+    destinationQuery.value = destination.label;
+  } catch {
+    localStorage.removeItem('truck-destination-v1');
+  }
+}
+updateRouteButton();
+
+const formatDuration = (seconds) => {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
+const routeCapabilitiesMessage = (route, action = 'Calcul terminé') => {
+  const traffic = 'vitesses de congestion en direct indisponibles';
+  const official = route.properties?.officialCheck ? 'restrictions MTMD vérifiées et appliquées' : 'réseau officiel MTMD non vérifié';
+  const warning = route.properties?.criticalNotices?.length ? ` ATTENTION : ${route.properties.criticalNotices[0]}` : '';
+  return `${action} · ${traffic} · ${official}.${warning} Les panneaux et règles locales restent prioritaires.`;
+};
+const getTruckProfile = () => {
+  const saved = JSON.parse(localStorage.getItem('truck-profile-v1') || '{}');
+  const form = document.querySelector('#truck-profile');
+  const value = (name, fallback) => Number(form.elements.namedItem(name)?.value) || saved[name] || fallback;
+  return { height: value('height', 13), width: value('width', 102), length: value('length', 25), gvwr: value('gvwr', 19500) };
+};
+const decodePolyline6 = (encoded) => {
+  let index = 0; let latitude = 0; let longitude = 0;
+  const coordinates = [];
+  const read = () => {
+    let result = 0; let shift = 0; let byte;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    return (result & 1) ? ~(result >> 1) : (result >> 1);
+  };
+  while (index < encoded.length) {
+    latitude += read(); longitude += read();
+    coordinates.push([longitude / 1e6, latitude / 1e6]);
+  }
+  return coordinates;
+};
+const valhallaManeuverType = (type) => ({
+  1: 'depart', 2: 'depart', 3: 'depart', 4: 'arrive', 5: 'arrive', 6: 'arrive',
+  9: 'turn', 10: 'turn', 11: 'turn', 12: 'turn', 13: 'turn', 14: 'turn', 15: 'turn', 16: 'turn',
+  17: 'on ramp', 18: 'on ramp', 19: 'on ramp', 20: 'off ramp', 21: 'off ramp',
+  25: 'merge', 26: 'roundabout', 27: 'roundabout', 37: 'merge', 38: 'merge',
+}[type] || 'continue');
+const mercator = ([lon, lat]) => {
+  const safeLat = Math.max(-85, Math.min(85, lat));
+  return [6_378_137 * lon * Math.PI / 180, 6_378_137 * Math.log(Math.tan(Math.PI / 4 + safeLat * Math.PI / 360))];
+};
+const readRestrictionFeatures = (xml, routeCoordinates) => {
+  const documentXml = new DOMParser().parseFromString(xml, 'application/xml');
+  if (documentXml.querySelector('parsererror')) throw new Error('format réseau camion illisible');
+  if (documentXml.getElementsByTagNameNS('*', 'ExceptionReport').length) throw new Error('le service MTMD a refusé la requête');
+  const members = [...documentXml.getElementsByTagNameNS('*', 'member')];
+  const routePoints = routeCoordinates;
+  const restrictions = [];
+  for (const member of members) {
+    const feature = member.firstElementChild;
+    if (!feature) continue;
+    const property = (name) => [...feature.getElementsByTagName('*')]
+      .find((element) => element.localName.toLowerCase() === name.toLowerCase())?.textContent?.trim() || '';
+    const code = property('codeclasse');
+    if (!['2', '3', '6', '9'].includes(code)) continue;
+    // Classe 2 comporte des limites d'essieux/longueur dont l'interprétation varie.
+    // On l'évite prudemment au lieu de supposer le nombre d'essieux du camion.
+    const sequences = [...feature.getElementsByTagNameNS('*', 'posList')];
+    const line = sequences.flatMap((sequence) => {
+      const values = sequence.textContent.trim().split(/\s+/).map(Number).filter(Number.isFinite);
+      const points = [];
+      for (let index = 0; index + 1 < values.length; index += 2) {
+        const [x, y] = [values[index], values[index + 1]];
+        const lon = x / 6_378_137 * 180 / Math.PI;
+        const lat = (2 * Math.atan(Math.exp(y / 6_378_137)) - Math.PI / 2) * 180 / Math.PI;
+        points.push([lon, lat]);
+      }
+      return points;
+    });
+    if (line.length < 2) continue;
+    let nearest = Infinity;
+    for (const point of line) nearest = Math.min(nearest, distanceFromRoute(point, routePoints));
+    if (nearest < 15) restrictions.push({ code, description: property('descclasse'), coordinates: line, nearest });
+  }
+  return { restrictions, returned: members.length, matched: documentXml.documentElement.getAttribute('numberMatched') };
+};
+const getOfficialTruckRestrictions = async (routeCoordinates) => {
+  // Query small route corridors instead of one large rectangle to reduce LTE transfer.
+  const projected = routeCoordinates.map(mercator);
+  const chunks = [];
+  let chunk = [projected[0]];
+  let distanceInChunk = 0;
+  for (let index = 1; index < projected.length; index += 1) {
+    const previous = projected[index - 1]; const current = projected[index];
+    distanceInChunk += Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+    chunk.push(current);
+    if (distanceInChunk >= 5000 || index === projected.length - 1) {
+      chunks.push(chunk);
+      chunk = index < projected.length - 1 ? [current] : [];
+      distanceInChunk = 0;
+    }
+  }
+
+  const restrictions = [];
+  let complete = true;
+  for (const points of chunks) {
+    const margin = 75;
+    const box = [
+      Math.min(...points.map((point) => point[0])) - margin,
+      Math.min(...points.map((point) => point[1])) - margin,
+      Math.max(...points.map((point) => point[0])) + margin,
+      Math.max(...points.map((point) => point[1])) + margin,
+    ];
+    const url = new URL('https://ws.mapserver.transports.gouv.qc.ca/swtq');
+    const params = new URLSearchParams({
+      service: 'WFS', version: '2.0.0', request: 'GetFeature', typeNames: 'ms:aq_camion',
+      count: '5000', srsName: 'EPSG:3857', bbox: `${box.join(',')},EPSG:3857`,
+    });
+    let startIndex = 0; let expected = Infinity; let chunkComplete = false;
+    while (startIndex < expected && startIndex < 50_000) {
+      params.set('startIndex', String(startIndex));
+      url.search = params;
+      const response = await fetch(url, { signal: AbortSignal.timeout(25_000) });
+      if (!response.ok) throw new Error('Réseau officiel MTMD indisponible');
+      const page = readRestrictionFeatures(await response.text(), routeCoordinates);
+      const matched = Number(page.matched);
+      if (!page.returned) {
+        if (Number.isFinite(matched)) { expected = matched; chunkComplete = startIndex >= expected; }
+        else chunkComplete = startIndex > 0;
+        break;
+      }
+      restrictions.push(...page.restrictions);
+      if (Number.isFinite(matched)) expected = matched;
+      else if (page.returned < 5000) { expected = startIndex + page.returned; chunkComplete = true; }
+      startIndex += page.returned;
+      if (startIndex >= expected) chunkComplete = true;
+      if (page.returned < 5000 && !Number.isFinite(matched)) break;
+    }
+    complete &&= chunkComplete && startIndex >= expected;
+  }
+  const unique = new Map();
+  for (const item of restrictions) {
+    const first = item.coordinates[0]; const last = item.coordinates.at(-1);
+    const key = `${item.code}:${first.join(',')}:${last.join(',')}`;
+    unique.set(key, item);
+  }
+  return { restrictions: [...unique.values()], complete };
+};
+const pointsToAvoid = (restrictions, destinationPoint) => {
+  const points = [];
+  for (const item of restrictions) {
+    for (let index = 0; index < item.coordinates.length - 1; index += 1) {
+      const a = item.coordinates[index]; const b = item.coordinates[index + 1];
+      const midpoint = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (item.code === '3' && distanceFromRoute(destinationPoint, [a, b]) < 60) continue;
+      if (item.code === '2' || item.code === '9' || item.code === '3' || item.code === '6') {
+        if (!points.some((point) => distanceMeters(point, midpoint) < 70)) points.push(midpoint);
+      }
+    }
+  }
+  return points.slice(0, 50);
+};
+const restrictionPolygons = (restrictions, destinationPoint) => restrictions
+  .filter((item) => !(item.code === '3' && distanceFromRoute(destinationPoint, item.coordinates) < 60))
+  .flatMap((item) => item.coordinates.slice(1).map((point, index) => {
+    const a = mercator(item.coordinates[index]); const b = mercator(point);
+    const dx = b[0] - a[0]; const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length * 8; const ny = dx / length * 8;
+    const ring = [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny],
+      [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny], [a[0] + nx, a[1] + ny]]
+      .map(([x, y]) => [(x / 6_378_137) * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6_378_137)) - Math.PI / 2) * 180 / Math.PI]);
+    return { type: 'Feature', properties: { classe: item.code }, geometry: { type: 'Polygon', coordinates: [ring] } };
+  })).slice(0, 300);
+const requestValhallaRoute = async (from, blockedFeatures = []) => {
+  const profile = getTruckProfile();
+  const request = {
+    locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
+    costing: 'truck', units: 'kilometers', language: 'fr-FR',
+    costing_options: { truck: {
+      height: profile.height * 0.3048, width: profile.width * 0.0254,
+      length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
+      exclude_restricted: true, hgv_no_access_penalty: 43200,
+    } },
+    ...(blockedFeatures.length ? { exclude_polygons: { type: 'FeatureCollection', features: blockedFeatures } } : {}),
+  };
+  const response = await fetch('https://valhalla1.openstreetmap.de/route', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-Id': 'montreal-truck-gps-personal' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('truck routing service unavailable');
+  const result = await response.json();
+  const trip = result.trip;
+  if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || 'truck route not found');
+  const legs = trip.legs.map((leg) => {
+    const coordinates = decodePolyline6(leg.shape);
+    return {
+      geometry: { type: 'LineString', coordinates },
+      steps: (leg.maneuvers || []).map((maneuver) => {
+        const point = coordinates[Math.min(maneuver.begin_shape_index || 0, coordinates.length - 1)];
+        return {
+          distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
+          name: maneuver.street_names?.[0] || '',
+          maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
+          verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
+        };
+      }),
+    };
+  });
+  const coordinates = legs.flatMap((leg, index) => index ? leg.geometry.coordinates.slice(1) : leg.geometry.coordinates);
+  return { geometry: { type: 'LineString', coordinates }, distance: (trip.summary.length || 0) * 1000, duration: trip.summary.time || 0, legs };
+};
+const getRoute = async (from, { forNavigation = false } = {}) => {
+  let route = await requestValhallaRoute(from);
+  let restrictions = [];
+  let officialCheck = false;
+  let unresolvedOfficial = false;
+  try {
+    for (let pass = 0; pass < 3; pass += 1) {
+      const result = await getOfficialTruckRestrictions(route.geometry.coordinates);
+      restrictions = result.restrictions;
+      officialCheck = result.complete;
+      if (!officialCheck) break;
+      const polygons = restrictionPolygons(restrictions, destination.coordinates);
+      if (!polygons.length) break;
+      if (pass === 2) { unresolvedOfficial = true; break; }
+      route = await requestValhallaRoute(from, polygons);
+    }
+  } catch (error) {
+    officialCheck = false;
+    console.warn('MTMD truck restrictions could not be applied:', error);
+  }
+  if (!route.geometry.coordinates.length) throw new Error('truck route has no geometry');
+  route.properties = {
+    officialCheck, liveTraffic: false, provider: 'valhalla',
+    criticalNotices: unresolvedOfficial || !officialCheck
+      ? ['Impossible de confirmer les restrictions officielles du MTMD pour tout ce trajet.'] : [],
+  };
+  return { route, provider: 'valhalla', forNavigation };
+};
+const renderRoute = (route, { fit = true } = {}) => {
+  const coordinates = route.geometry.coordinates;
+  const levels = route.legs?.[0]?.annotation?.congestion_numeric;
+  const features = route.trafficFeatures?.length ? route.trafficFeatures
+    : Array.isArray(levels) && levels.length
+    ? levels.flatMap((congestion, index) => coordinates[index + 1]
+      ? [{ type: 'Feature', properties: { congestion: Number(congestion) }, geometry: { type: 'LineString', coordinates: [coordinates[index], coordinates[index + 1]] } }]
+      : [])
+    : [{ type: 'Feature', properties: {}, geometry: route.geometry }];
+  map.getSource('planned-route-source').setData({ type: 'FeatureCollection', features });
+  if (fit) {
+    const bounds = coordinates.reduce((area, point) => area.extend(point), new LngLatBounds(coordinates[0], coordinates[0]));
+    map.fitBounds(bounds, { padding: { top: 175, right: 32, bottom: 275, left: 32 }, maxZoom: 15, duration: 850 });
+  }
+};
+const routeStepsFor = (route) => (route.legs || []).flatMap((leg) => leg.steps || []);
+const routeStepText = (step) => {
+  const banners = step.bannerInstructions || step.banner_instructions || [];
+  if (banners[0]?.primary?.text) return banners[0].primary.text;
+  if (step.maneuver?.instruction) return step.maneuver.instruction;
+  const maneuver = step.maneuver || {};
+  const typeText = {
+    depart: 'Continuez', turn: 'Tournez', merge: 'Rejoignez', fork: 'Prenez la bifurcation',
+    'on ramp': 'Prenez la bretelle', 'off ramp': 'Prenez la sortie', roundabout: 'Au rond-point',
+    arrive: 'Vous êtes arrivé', continue: 'Continuez',
+  }[maneuver.type] || 'Continuez';
+  const modifierText = {
+    left: 'à gauche', right: 'à droite', straight: 'tout droit',
+    'slight left': 'légèrement à gauche', 'slight right': 'légèrement à droite',
+    'sharp left': 'fortement à gauche', 'sharp right': 'fortement à droite',
+  }[maneuver.modifier] || '';
+  return [typeText, modifierText].filter(Boolean).join(' ') + (step.name ? ` sur ${step.name}` : '');
+};
+const distanceMeters = (a, b) => {
+  const rad = Math.PI / 180;
+  const dLat = (b[1] - a[1]) * rad;
+  const dLon = (b[0] - a[0]) * rad;
+  const lat1 = a[1] * rad;
+  const lat2 = b[1] * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+};
+const distanceFromRoute = (point, coordinates) => {
+  const scaleX = 111_320 * Math.cos(point[1] * Math.PI / 180);
+  const px = point[0] * scaleX;
+  const py = point[1] * 111_320;
+  let nearest = Infinity;
+  for (let index = 0; index < coordinates.length - 1; index += 1) {
+    const [lon1, lat1] = coordinates[index];
+    const [lon2, lat2] = coordinates[index + 1];
+    const x1 = lon1 * scaleX; const y1 = lat1 * 111_320;
+    const x2 = lon2 * scaleX; const y2 = lat2 * 111_320;
+    const dx = x2 - x1; const dy = y2 - y1;
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy || 1)));
+    nearest = Math.min(nearest, Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t)));
+  }
+  return nearest;
+};
+const speakInstruction = (step) => {
+  if (!window.speechSynthesis) return;
+  const speech = new SpeechSynthesisUtterance(routeStepText(step));
+  speech.lang = 'fr-CA';
+  speech.rate = 0.94;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(speech);
+};
+const updateNavigationStep = (point) => {
+  if (!routeSteps.length) return;
+  const nextIndex = Math.min(currentStepIndex + 1, routeSteps.length - 1);
+  const nextStep = routeSteps[nextIndex];
+  const location = nextStep?.maneuver?.location;
+  const distance = location ? distanceMeters(point, location) : null;
+  navigationInstruction.textContent = routeStepText(nextStep);
+  navigationDistance.textContent = distance === null ? '' : `${Math.max(0, Math.round(distance / 10) * 10)} m`;
+  if (distance !== null && distance < 35 && currentStepIndex < nextIndex) {
+    currentStepIndex = nextIndex;
+    lastSpokenStep = currentStepIndex;
+  } else if (distance !== null && distance < 260 && lastSpokenStep !== nextIndex) {
+    speakInstruction(nextStep);
+    lastSpokenStep = nextIndex;
+  }
+};
+const recalculateFrom = async (point, { fit = false, automatic = false } = {}) => {
+  if (rerouteInFlight || !destination) return false;
+  rerouteInFlight = true;
+  message.textContent = automatic ? 'Écart détecté : recalcul du trajet camion…' : 'Recalcul du trajet camion…';
+  routeStateText.textContent = 'Recalcul en cours';
+  try {
+    const { route } = await getRoute(point, { forNavigation: true });
+    if (route.properties?.criticalNotices?.length) {
+      if (navigationActive) stopNavigation();
+      message.textContent = `${route.properties.criticalNotices[0]} Je ne peux pas confirmer ce nouvel itinéraire camion.`;
+      routeStateText.textContent = 'Route non vérifiée';
+      return false;
+    }
+    activeRoute = route;
+    routeSteps = routeStepsFor(route);
+    currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
+    lastSpokenStep = currentStepIndex;
+    routeCalculated = true;
+    renderRoute(route, { fit });
+    navigationEta.textContent = `Environ ${formatDuration(route.duration)}`;
+    navigationRemaining.textContent = `${(route.distance / 1000).toFixed(1)} km`;
+    updateNavigationStep(point);
+    message.textContent = routeCapabilitiesMessage(route, automatic ? 'Itinéraire recalculé depuis ta position' : 'Itinéraire actualisé');
+    routeStateText.textContent = navigationActive ? 'Navigation · route actualisée' : 'Trajet prêt à confirmer';
+    lastRerouteAt = Date.now();
+    offRouteReadings = 0;
+    return true;
+  } catch {
+    message.textContent = 'Impossible de recalculer. Reste sur la route affichée et vérifie la signalisation.';
+    routeStateText.textContent = 'Recalcul indisponible';
+    return false;
+  } finally {
+    rerouteInFlight = false;
+  }
+};
+const handleNavigationPosition = (position) => {
+  const point = [position.coords.longitude, position.coords.latitude];
+  lastGpsPoint = point;
+  origin = { label: 'Ma position actuelle', coordinates: point };
+  originLabel.textContent = origin.label;
+  if (positionMarker) positionMarker.setLngLat(point);
+  else positionMarker = new Marker({ color: '#4c876a' }).setLngLat(point).addTo(map);
+  if (distanceMeters(map.getCenter().toArray(), point) > 40) map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 15.5), duration: 500 });
+  updateNavigationStep(point);
+  if (position.coords.accuracy <= 60 && activeRoute?.geometry?.coordinates) {
+    const deviation = distanceFromRoute(point, activeRoute.geometry.coordinates);
+    offRouteReadings = deviation > 85 ? offRouteReadings + 1 : 0;
+    if (offRouteReadings >= 2 && Date.now() - lastRerouteAt > 25_000) recalculateFrom(point, { automatic: true });
+  }
+};
+const stopNavigation = () => {
+  if (gpsWatchId !== null) navigator.geolocation.clearWatch(gpsWatchId);
+  gpsWatchId = null;
+  if (refreshRouteTimer) window.clearInterval(refreshRouteTimer);
+  refreshRouteTimer = null;
+  if (screenWakeLock) screenWakeLock.release().catch(() => {});
+  screenWakeLock = null;
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  navigationActive = false;
+  locateButton.disabled = false;
+  navigationPanel.hidden = true;
+  routeSheet.classList.remove('navigation-active');
+  routeStateText.textContent = 'Trajet arrêté';
+  message.textContent = 'Le suivi GPS est arrêté.';
+  updateRouteButton();
+};
+const startNavigation = () => {
+  if (activeRoute?.properties?.criticalNotices?.length) {
+    message.textContent = `${activeRoute.properties.criticalNotices[0]} Navigation bloquée jusqu’à ce que les restrictions puissent être vérifiées.`;
+    return;
+  }
+  if (!navigator.geolocation) {
+    message.textContent = 'La localisation GPS n’est pas disponible dans ce navigateur.';
+    return;
+  }
+  routeConfirmButton.disabled = true;
+  routeConfirmButton.textContent = 'Obtention de la position GPS…';
+  navigator.geolocation.getCurrentPosition(async (position) => {
+    const point = [position.coords.longitude, position.coords.latitude];
+    const ready = await recalculateFrom(point, { fit: true });
+    if (!ready) {
+      updateRouteButton();
+      return;
+    }
+    navigationActive = true;
+    navigationPanel.hidden = false;
+    routeSheet.classList.add('navigation-active');
+    routeStateText.textContent = 'Navigation en cours';
+    message.textContent = 'Position GNSS du téléphone active. Garde l’écran ouvert; les entraves MTMD sont visibles, mais les bouchons ne sont pas mesurés.';
+    locateButton.disabled = true;
+    if (map.getLayer('truck-network-layer')) {
+      map.setLayoutProperty('truck-network-layer', 'visibility', 'visible');
+      truckLayerToggle.setAttribute('aria-pressed', 'true');
+    }
+    if (map.getLayer('mtmd-live-events-layer')) {
+      map.setLayoutProperty('mtmd-live-events-layer', 'visibility', 'visible');
+      trafficLayerToggle.setAttribute('aria-pressed', 'true');
+      map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
+    }
+    handleNavigationPosition(position);
+    gpsWatchId = navigator.geolocation.watchPosition(handleNavigationPosition, () => {
+      message.textContent = 'Position GPS perdue. Vérifie les réglages de localisation.';
+    }, { enableHighAccuracy: true, maximumAge: 1_000, timeout: 20_000 });
+    if (navigator.wakeLock?.request) {
+      try { screenWakeLock = await navigator.wakeLock.request('screen'); } catch { /* La navigation reste active si le verrou est indisponible. */ }
+    }
+  }, (error) => {
+    message.textContent = error.code === 1
+      ? 'Autorise la localisation pour démarrer le suivi GPS.'
+      : 'Position GPS introuvable. Réessaie dans un endroit dégagé.';
+    updateRouteButton();
+  }, { enableHighAccuracy: true, timeout: 15_000, maximumAge: 5_000 });
+};
+
+routeConfirmButton.addEventListener('click', async () => {
+  if (!origin || !destination) return;
+  if (routeCalculated) {
+    startNavigation();
+    return;
+  }
+  routeConfirmButton.disabled = true;
+  routeConfirmButton.textContent = 'Calcul du trajet camion…';
+  routeStateText.textContent = 'Calcul du trajet';
+  message.textContent = 'Calcul du trajet camion…';
+  try {
+  const { route } = await getRoute(origin.coordinates);
+    activeRoute = route;
+    routeSteps = routeStepsFor(route);
+    currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
+    lastSpokenStep = currentStepIndex;
+    renderRoute(route);
+    routeSummary.replaceChildren();
+    const metrics = document.createElement('span');
+    metrics.textContent = `${(route.distance / 1000).toFixed(1)} km · ${formatDuration(route.duration)}`;
+    const caveat = document.createElement('small');
+    caveat.textContent = route.properties?.officialCheck
+      ? 'Camion Valhalla · restrictions MTMD appliquées · entraves affichées · congestion non incluse'
+      : 'Camion Valhalla · vérification MTMD requise avant le démarrage';
+    routeSummary.append(metrics, caveat);
+    routeSummary.hidden = false;
+    routeCalculated = true;
+    routeStateText.textContent = 'Trajet prêt à confirmer';
+    message.textContent = routeCapabilitiesMessage(route);
+  } catch (error) {
+    routeStateText.textContent = 'Trajet indisponible';
+    message.textContent = `Le calcul camion a échoué : ${error.message || 'vérifie la connexion puis réessaie.'}`;
+  } finally {
+    updateRouteButton();
+  }
+});
+navigationRecalculate.addEventListener('click', () => {
+  if (lastGpsPoint) recalculateFrom(lastGpsPoint);
+});
+navigationStop.addEventListener('click', stopNavigation);
+
+destinationForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const query = destinationQuery.value.trim();
+  if (query.length < 3) return;
+
+  const submitButton = destinationForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  submitButton.textContent = '…';
+  destinationResults.hidden = false;
+  destinationResults.replaceChildren();
+  destinationResults.textContent = searchMode === 'origin' ? 'Recherche du point de départ…' : 'Recherche de la destination…';
+
+  try {
+    const params = new URLSearchParams({
+      q: query,
+      lat: String(montreal[1]),
+      lon: String(montreal[0]),
+      zoom: '10',
+      countrycode: 'CA',
+      lang: 'fr',
+      limit: '5',
+    });
+    const response = await fetch(`https://photon.komoot.io/api/?${params}`);
+    if (!response.ok) throw new Error('service indisponible');
+    const { features } = await response.json();
+    if (!features?.length) {
+      destinationResults.textContent = 'Aucun résultat. Essaie une adresse plus complète.';
+      return;
+    }
+
+    destinationResults.replaceChildren(...features.map((feature) => {
+      const properties = feature.properties;
+      const label = [properties.name, properties.street && properties.housenumber
+        ? `${properties.housenumber} ${properties.street}` : properties.street,
+      properties.city || properties.district, properties.state].filter(Boolean)
+        .filter((part, index, parts) => parts.indexOf(part) === index).join(', ');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label || query;
+      button.addEventListener('click', () => {
+        const selected = { label: button.textContent, coordinates: feature.geometry.coordinates };
+        if (searchMode === 'origin') {
+          origin = selected;
+          if (positionMarker) positionMarker.remove();
+          positionMarker = new Marker({ color: '#4c876a' }).setLngLat(origin.coordinates).addTo(map);
+          localStorage.setItem('truck-origin-v1', JSON.stringify(origin));
+          originLabel.textContent = origin.label;
+          message.textContent = `Départ sélectionné : ${origin.label}.`;
+        } else {
+          destination = selected;
+          if (destinationMarker) destinationMarker.remove();
+          destinationMarker = new Marker({ color: '#d2754f' }).setLngLat(destination.coordinates).addTo(map);
+          localStorage.setItem('truck-destination-v1', JSON.stringify(destination));
+          destinationLabel.textContent = destination.label;
+          message.textContent = `Destination sélectionnée : ${destination.label}.`;
+        }
+        clearPlannedRoute();
+        map.flyTo({ center: selected.coordinates, zoom: 15, essential: true });
+        destinationResults.hidden = true;
+        routeStateText.textContent = origin && destination ? 'Départ et destination définis' : 'Point sélectionné';
+        if (searchMode === 'origin') {
+          destinationQuery.value = '';
+          setSearchMode('destination');
+        } else {
+          destinationQuery.value = destination.label;
+        }
+      });
+      return button;
+    }));
+  } catch {
+    destinationResults.textContent = 'Recherche indisponible. Vérifie la connexion et réessaie.';
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = '→';
+  }
+});
+
+const profileForm = document.querySelector('#truck-profile');
+const profilePanel = document.querySelector('#profile-panel');
+const profileOpen = document.querySelector('#profile-open');
+const closeProfile = () => {
+  profilePanel.hidden = true;
+  profileOpen.setAttribute('aria-expanded', 'false');
+};
+profileOpen.addEventListener('click', () => {
+  const opening = profilePanel.hidden;
+  profilePanel.hidden = !opening;
+  profileOpen.setAttribute('aria-expanded', String(opening));
+});
+document.querySelector('#profile-close').addEventListener('click', closeProfile);
+const savedProfile = localStorage.getItem('truck-profile-v1');
+if (savedProfile) {
+  try {
+    const profile = JSON.parse(savedProfile);
+    if (profile.length === 24 && profile.width === 102 && profile.height === 13 && profile.gvwr >= 19499 && profile.gvwr <= 19501) {
+      profile.length = 25;
+      profile.gvwr = 19500;
+      localStorage.setItem('truck-profile-v1', JSON.stringify(profile));
+    }
+    for (const [name, value] of Object.entries(profile)) {
+      const field = profileForm.elements.namedItem(name);
+      if (field && Number.isFinite(value)) field.value = String(value);
+    }
+    message.textContent = 'Profil du camion chargé depuis cet appareil.';
+  } catch {
+    localStorage.removeItem('truck-profile-v1');
+  }
+}
+
+profileForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const profile = Object.fromEntries(new FormData(profileForm).entries());
+  for (const key of Object.keys(profile)) profile[key] = Number(profile[key]);
+  localStorage.setItem('truck-profile-v1', JSON.stringify(profile));
+  message.textContent = 'Profil du camion enregistré sur cet appareil.';
+  closeProfile();
+});
+
+locateButton.addEventListener('click', () => {
+  if (!('geolocation' in navigator)) {
+    message.textContent = 'La localisation n’est pas disponible dans ce navigateur.';
+    return;
+  }
+  locateButton.disabled = true;
+  message.textContent = 'Recherche de la position GNSS…';
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    const point = [coords.longitude, coords.latitude];
+    if (positionMarker) positionMarker.remove();
+    origin = { label: 'Ma position actuelle', coordinates: point };
+    localStorage.setItem('truck-origin-v1', JSON.stringify(origin));
+    originLabel.textContent = origin.label;
+    positionMarker = new Marker({ color: '#4c876a' }).setLngLat(point).addTo(map);
+    map.flyTo({ center: point, zoom: 15, essential: true });
+    message.textContent = 'Départ défini à ta position actuelle.';
+    routeStateText.textContent = destination ? 'Départ et destination définis' : 'Départ défini';
+    clearPlannedRoute();
+    locateButton.disabled = false;
+  }, (error) => {
+    message.textContent = error.code === 1
+      ? 'Localisation refusée. Autorise l’accès à la position dans les réglages du navigateur.'
+      : 'Position introuvable. Vérifie le GPS et réessaie.';
+    locateButton.disabled = false;
+  }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
+});
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`));
+}

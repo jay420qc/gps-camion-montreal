@@ -1,0 +1,12 @@
+{
+  "name": "Mon GPS camion Montréal",
+  "short_name": "GPS camion",
+  "description": "Prototype de carte GPS personnel pour camion à Montréal.",
+  "lang": "fr-CA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f2",
+  "theme_color": "#102a2a",
+  "icons": [{ "src": "./truck-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

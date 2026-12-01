@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#102a2a" />
+    <meta name="description" content="Carte GPS personnelle pour camion à Montréal." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./truck-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./truck-icon.svg" />
+    <title>GPS camion · Montréal</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="map-panel" aria-label="Carte GPS de Montréal">
+        <div id="map"></div>
+
+        <div class="map-topbar">
+          <div class="brand-badge" aria-label="GPS camion Montréal">
+            <span class="brand-mark" aria-hidden="true">M</span>
+            <span><strong>GPS CAMION</strong><small>MONTRÉAL</small></span>
+          </div>
+          <button id="profile-open" class="profile-open" type="button" aria-label="Modifier le profil du camion" aria-expanded="false">
+            <span aria-hidden="true">▱</span><span class="profile-open-label">ISUZU · 20 PI</span><span class="chevron" aria-hidden="true">⌃</span>
+          </button>
+        </div>
+
+        <form id="destination-search" class="destination-search">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <label class="sr-only" for="destination-query">Rechercher une adresse ou destination</label>
+          <input id="destination-query" name="query" type="search" placeholder="Où va-t-on ? Adresse ou lieu" autocomplete="off" required />
+          <button type="submit" aria-label="Rechercher la destination"><span aria-hidden="true">→</span></button>
+          <div id="destination-results" class="destination-results" role="status" aria-live="polite" hidden></div>
+        </form>
+
+        <div class="map-controls">
+          <button id="truck-layer-toggle" class="truck-layer-toggle" type="button" aria-pressed="false" disabled>
+            <span class="layer-icon" aria-hidden="true">▤</span><span>Restrictions camions</span><span class="switch" aria-hidden="true"></span>
+          </button>
+          <button id="traffic-layer-toggle" class="traffic-layer-toggle" type="button" aria-pressed="false" disabled>
+            <span class="traffic-dot" aria-hidden="true"></span><span class="traffic-label">Entraves en direct</span><span class="switch" aria-hidden="true"></span>
+          </button>
+          <button id="locate" class="locate-button" type="button" aria-label="Me localiser" title="Me localiser">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/></svg>
+          </button>
+        </div>
+
+        <section id="truck-legend" class="truck-legend" aria-label="Légende du réseau officiel de camionnage" hidden>
+          <div class="legend-heading"><strong>Réseau officiel de camionnage</strong><button id="truck-legend-close" type="button" aria-label="Fermer la légende">×</button></div>
+          <ul>
+            <li><i class="legend-swatch transit"></i><span><strong>Transit permis</strong><small>Réseau privilégié aux véhicules lourds</small></span></li>
+            <li><i class="legend-swatch restricted"></i><span><strong>Restreint</strong><small>Vérifier les limites et conditions</small></span></li>
+            <li><i class="legend-swatch local"></i><span><strong>Livraison locale</strong><small>Pas de transit à travers ces rues</small></span></li>
+          </ul>
+          <p>Réseau de camionnage officiel du MTMD. Les routes classées interdites sont évitées pendant le calcul quand le service est joignable. Les rues autorisées pour livraison locale sont traitées selon la destination. Respecte toujours la signalisation sur place.</p>
+        </section>
+
+        <section id="traffic-legend" class="traffic-legend" aria-label="Information de circulation en direct" hidden>
+          <div class="legend-heading"><strong>Travaux et alertes routières</strong><button id="traffic-legend-close" type="button" aria-label="Fermer les alertes">×</button></div>
+          <p class="traffic-description">Travaux et avertissements officiels du MTMD, actualisés périodiquement. Cette couche ne fournit pas les vitesses de congestion.</p>
+        </section>
+
+        <section class="route-sheet" aria-label="État du trajet">
+          <div class="sheet-grab" aria-hidden="true"></div>
+          <div class="route-header">
+            <div class="route-state"><span class="route-state-dot"></span><span id="route-state-text">Prêt à préparer le trajet</span></div>
+            <span class="route-badge">CAMION 20 PI</span>
+          </div>
+          <div class="route-points">
+            <button id="route-origin-picker" class="route-stop start route-picker" type="button" aria-label="Choisir le point de départ">
+              <span class="stop-icon" aria-hidden="true">●</span><span class="stop-label"><small>DÉPART · TOUCHER POUR MODIFIER</small><strong id="route-origin">Choisir le départ</strong></span><span class="picker-arrow" aria-hidden="true">⌕</span>
+            </button>
+            <div class="route-divider" aria-hidden="true"></div>
+            <button id="route-destination-picker" class="route-stop end route-picker" type="button" aria-label="Choisir la destination">
+              <span class="stop-icon" aria-hidden="true">◆</span><span class="stop-label"><small>ARRIVÉE · TOUCHER POUR MODIFIER</small><strong id="route-destination">Rechercher une destination</strong></span><span class="picker-arrow" aria-hidden="true">⌕</span>
+            </button>
+          </div>
+          <div id="route-summary" class="route-summary" hidden></div>
+          <section id="navigation-panel" class="navigation-panel" aria-label="Navigation en cours" hidden>
+            <div class="next-instruction"><small id="nav-instruction-label">PROCHAINE INDICATION</small><strong id="nav-instruction">Préparation de la navigation…</strong><span id="nav-distance"></span></div>
+            <div class="navigation-metrics"><span id="nav-eta">—</span><span id="nav-remaining">—</span></div>
+            <div class="navigation-actions"><button id="nav-recalculate" type="button">Recalculer</button><button id="nav-stop" type="button">Terminer</button></div>
+          </section>
+          <button id="route-confirm" class="route-confirm" type="button" disabled>Confirmer et calculer le trajet</button>
+          <div id="message" class="message" role="status" aria-live="polite">Choisis une destination ou appuie sur le bouton de localisation.</div>
+        </section>
+
+        <section id="profile-panel" class="profile-panel" aria-label="Profil du camion" hidden>
+          <div class="profile-panel-header"><div><small>VOTRE VÉHICULE</small><strong>Isuzu caisse de 20 pi</strong></div><button id="profile-close" type="button" aria-label="Fermer le profil">×</button></div>
+          <form id="truck-profile" class="profile-form">
+            <div class="field-grid">
+              <label>Longueur totale <span>pi</span><input name="length" type="number" min="1" max="60" step="0.1" value="25" required /></label>
+              <label>Largeur <span>po</span><input name="width" type="number" min="1" max="200" step="1" value="102" required /></label>
+              <label>Hauteur totale <span>pi</span><input name="height" type="number" min="1" max="30" step="0.1" value="13" required /></label>
+              <label>PNBV <span>lb</span><input name="gvwr" type="number" min="1" max="100000" step="100" value="19500" required /></label>
+            </div>
+            <button class="save-button" type="submit">Enregistrer le camion</button>
+          </form>
+          <p class="profile-note">Estimation prudente pour un Isuzu avec caisse de 20 pi : 25 pi au total, 102 po de large, 13 pi de haut et PNBV de 19 500 lb. Confirme la hauteur réelle de la caisse et les données de la plaque avant de rouler.</p>
+        </section>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
