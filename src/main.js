@@ -233,6 +233,7 @@ const restrictionAcknowledge = document.querySelector('#restriction-acknowledge'
 const routeSheet = document.querySelector('.route-sheet');
 const routeSheetToggle = document.querySelector('#route-sheet-toggle');
 const mapPanel = document.querySelector('.map-panel');
+const navigationBanner = document.querySelector('#navigation-banner');
 const navigationPanel = document.querySelector('#navigation-panel');
 const navigationInstruction = document.querySelector('#nav-instruction');
 const navigationDistance = document.querySelector('#nav-distance');
@@ -249,6 +250,7 @@ let activeRoute = null;
 let routeSteps = [];
 let currentStepIndex = 0;
 let lastProgressMeters = 0;
+let lastRenderedRouteProgressMeters = 0;
 let spokenStages = new Map();
 let lastGpsPoint = null;
 let lastGpsHeading = null;
@@ -275,14 +277,14 @@ const updatePositionMarker = (point, heading) => {
     positionMarkerElement = document.createElement('div');
     positionMarkerElement.className = 'truck-direction-marker';
     positionMarkerElement.setAttribute('aria-hidden', 'true');
-    positionMarkerElement.innerHTML = '<span class="truck-direction-halo"></span><svg class="truck-direction-icon" viewBox="0 0 48 56" aria-hidden="true"><path class="truck-body" d="M14 20v-9a10 10 0 0 1 20 0v9l5 6v22H9V26l5-6Z"/><path class="truck-cargo" d="M14 24h20v20H14z"/><path class="truck-cab" d="M14 11a10 10 0 0 1 20 0v9H14z"/><path class="truck-window" d="M18 11a6 6 0 0 1 12 0v5H18z"/><path class="truck-wheels" d="M9 29H6m3 11H6m36-11h-3m3 11h-3"/><path class="truck-front" d="m24 2-4 6h8z"/></svg>';
-    positionMarker = new Marker({ element: positionMarkerElement, anchor: 'center', rotationAlignment: 'map' })
+    positionMarkerElement.innerHTML = '<span class="truck-direction-halo"></span><svg class="truck-direction-icon" viewBox="0 0 56 72" aria-hidden="true"><path class="truck-body" d="M17 25V12a11 11 0 0 1 22 0v13l5 7v29a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V32l5-7Z"/><rect class="truck-cargo" x="17" y="31" width="22" height="27" rx="2"/><path class="truck-cargo-ribs" d="M20 36h16m-16 5h16m-16 5h16m-16 5h16"/><path class="truck-cab" d="M17 12a11 11 0 0 1 22 0v14H17z"/><path class="truck-window" d="M21 12a7 7 0 0 1 14 0v5H21z"/><path class="truck-wheels" d="M12 34H9v8h3m32-8h3v8h-3m-29 9H9v6h3m32-6h3v6h-3"/><path class="truck-front" d="m28 3-4 7h8z"/></svg>';
+    positionMarker = new Marker({ element: positionMarkerElement, anchor: 'center', rotationAlignment: 'viewport' })
       .setLngLat(point)
       .addTo(map);
   } else {
     positionMarker.setLngLat(point);
   }
-  positionMarker.setRotation(Number.isFinite(heading) ? heading : 0);
+  positionMarker.setRotation(Number.isFinite(heading) ? bearingDelta(map.getBearing(), heading) : 0);
   positionMarkerElement.classList.add('has-heading');
 };
 const setRouteSheetCollapsed = (collapsed) => {
@@ -363,6 +365,7 @@ const applyLanguage = () => {
   const ackLabel = restrictionAcknowledge.parentElement;
   ackLabel.lastChild.textContent = tr(' J’ai vérifié et je veux démarrer quand même.', ' I checked and want to start anyway.');
   attr('#restriction-warning', 'aria-label', tr('Restrictions camion à vérifier', 'Truck restrictions to check'));
+  attr('#navigation-banner', 'aria-label', tr('Prochaine indication', 'Next direction'));
   attr('#navigation-panel', 'aria-label', tr('Navigation en cours', 'Navigation in progress'));
   set('#nav-instruction-label', tr('PROCHAINE MANŒUVRE', 'NEXT TURN'));
   attr('#nav-gps-quality', 'title', tr('Précision estimée par le GPS du téléphone, en mètres', 'Estimated accuracy from the phone GPS, in metres'));
@@ -435,6 +438,9 @@ const updateRouteButton = () => {
   routeConfirmButton.textContent = routeCalculated
     ? tr('Démarrer la navigation', 'Start navigation')
     : tr('Confirmer et calculer le trajet', 'Confirm and calculate route');
+  if (!routeCalculated) mapPanel.classList.remove('route-searching');
+  mapPanel.classList.toggle('route-ready-mode', routeCalculated);
+  navigationBanner.hidden = !routeCalculated || mapPanel.classList.contains('route-searching');
 };
 const clearPlannedRoute = () => {
   if (navigationActive) stopNavigation();
@@ -472,6 +478,8 @@ let searchMode = 'destination';
 applyLanguage();
 const setSearchMode = (mode) => {
   searchMode = mode;
+  mapPanel.classList.toggle('route-searching', routeCalculated);
+  navigationBanner.hidden = true;
   destinationQuery.placeholder = mode === 'origin' ? tr('Rechercher le point de départ…', 'Search for starting point…') : tr('Où va-t-on ? Adresse ou lieu', 'Where to? Address or place');
   destinationForm.querySelector('button[type="submit"]').setAttribute(
     'aria-label', mode === 'origin' ? tr('Rechercher le point de départ', 'Search for starting point') : tr('Rechercher la destination', 'Search destination'),
@@ -822,6 +830,7 @@ const renderRoute = (route, { fit = true } = {}) => {
       : [])
     : [{ type: 'Feature', properties: {}, geometry: route.geometry }];
   map.getSource('planned-route-source').setData({ type: 'FeatureCollection', features });
+  lastRenderedRouteProgressMeters = 0;
   if (fit) {
     const bounds = coordinates.reduce((area, point) => area.extend(point), new LngLatBounds(coordinates[0], coordinates[0]));
     map.fitBounds(bounds, { padding: { top: 175, right: 32, bottom: 275, left: 32 }, maxZoom: 15, duration: 850 });
@@ -871,6 +880,12 @@ const bearingBetween = (from, to) => {
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
   return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
 };
+const bearingDelta = (from, to) => ((to - from + 540) % 360) - 180;
+map.on('rotate', () => {
+  if (positionMarker && Number.isFinite(lastGpsHeading)) {
+    positionMarker.setRotation(bearingDelta(map.getBearing(), lastGpsHeading));
+  }
+});
 const bearingAlongRoute = (point) => {
   const coordinates = activeRoute?.geometry?.coordinates;
   if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
@@ -915,6 +930,35 @@ const routeProgressMeters = (point, coordinates, minimumProgress = 0) => {
   }
   return nearestProgress;
 };
+const remainingRouteCoordinates = (coordinates, progressMeters) => {
+  let travelled = 0;
+  for (let index = 0; index < coordinates.length - 1; index += 1) {
+    const a = coordinates[index];
+    const b = coordinates[index + 1];
+    const segmentLength = distanceMeters(a, b);
+    if (travelled + segmentLength >= progressMeters) {
+      const ratio = segmentLength === 0 ? 1 : Math.max(0, Math.min(1, (progressMeters - travelled) / segmentLength));
+      const start = [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio];
+      const following = ratio >= 1 ? coordinates.slice(index + 2) : coordinates.slice(index + 1);
+      return [start, ...following];
+    }
+    travelled += segmentLength;
+  }
+  return [coordinates[coordinates.length - 1]];
+};
+const updateRemainingRoute = () => {
+  if (!navigationActive || !activeRoute?.geometry?.coordinates?.length) return;
+  const source = map.getSource('planned-route-source');
+  if (!source) return;
+  if (lastProgressMeters - lastRenderedRouteProgressMeters < 12
+      && activeRoute.distance - lastProgressMeters > 12) return;
+  const coordinates = remainingRouteCoordinates(activeRoute.geometry.coordinates, lastProgressMeters);
+  source.setData(coordinates.length < 2 ? emptyRoute : {
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates } }],
+  });
+  lastRenderedRouteProgressMeters = lastProgressMeters;
+};
 const distanceFromRoute = (point, coordinates) => {
   const scaleX = 111_320 * Math.cos(point[1] * Math.PI / 180);
   const px = point[0] * scaleX;
@@ -955,7 +999,7 @@ const turnSymbolFor = (step) => {
   if (type === 'turn') return '↱';
   return '↑';
 };
-const updateNavigationStep = (point) => {
+const updateNavigationStep = (point, { speak = true } = {}) => {
   if (!routeSteps.length) return;
   const coordinates = activeRoute?.geometry?.coordinates || [];
   if (coordinates.length > 1) {
@@ -979,7 +1023,7 @@ const updateNavigationStep = (point) => {
   if (distance !== null) {
     const previousStage = spokenStages.get(nextIndex) || 0;
     const stage = distance <= 65 ? 3 : distance <= 300 ? 2 : distance <= 1200 ? 1 : 0;
-    if (stage > previousStage) {
+    if (speak && stage > previousStage) {
       const prefix = stage === 3 ? tr('Maintenant', 'Now') : tr(`Dans ${formatRouteDistance(distance)}`, `In ${formatRouteDistance(distance)}`);
       speakInstruction(nextStep, prefix);
       spokenStages.set(nextIndex, stage);
@@ -1015,6 +1059,7 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
     navigationEta.textContent = tr(`Environ ${formatDuration(route.duration)}`, `About ${formatDuration(route.duration)}`);
     navigationRemaining.textContent = `${(route.distance / 1000).toFixed(1)} km`;
     updateNavigationStep(point);
+    updateRemainingRoute();
     message.textContent = routeCapabilitiesMessage(route, automatic ? tr('Itinéraire recalculé depuis ta position', 'Route recalculated from your location') : tr('Itinéraire actualisé', 'Route updated'));
     routeStateText.textContent = navigationActive ? tr('Navigation · route actualisée', 'Navigation · route updated') : tr('Trajet prêt à confirmer', 'Route ready to confirm');
     lastRerouteAt = Date.now();
@@ -1042,10 +1087,16 @@ const handleNavigationPosition = (position, { forceCamera = false } = {}) => {
   origin = { label: tr('Ma position actuelle', 'My current location'), coordinates: point };
   originLabel.textContent = origin.label;
   updatePositionMarker(point, lastGpsHeading ?? 0);
-  if (forceCamera || distanceMeters(map.getCenter().toArray(), point) > 40) {
-    map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 16.2), duration: forceCamera ? 750 : 500 });
+  const cameraBearing = Number.isFinite(lastGpsHeading)
+    ? map.getBearing() + bearingDelta(map.getBearing(), lastGpsHeading)
+    : map.getBearing();
+  const needsCentering = forceCamera || distanceMeters(map.getCenter().toArray(), point) > 15;
+  const needsRotation = Number.isFinite(lastGpsHeading) && Math.abs(bearingDelta(map.getBearing(), lastGpsHeading)) > 3;
+  if (needsCentering || needsRotation) {
+    map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 16.2), bearing: cameraBearing, duration: forceCamera ? 750 : 550 });
   }
   updateNavigationStep(point);
+  updateRemainingRoute();
   if (position.coords.accuracy <= 60 && activeRoute?.geometry?.coordinates) {
     const deviation = distanceFromRoute(point, activeRoute.geometry.coordinates);
     offRouteReadings = deviation > 85 ? offRouteReadings + 1 : 0;
@@ -1061,7 +1112,10 @@ const stopNavigation = () => {
   screenWakeLock = null;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
   navigationActive = false;
+  if (activeRoute && routeCalculated) renderRoute(activeRoute, { fit: false });
+  map.easeTo({ bearing: 0, duration: 450 });
   locateButton.disabled = false;
+  navigationBanner.hidden = true;
   navigationPanel.hidden = true;
   routeSheet.classList.remove('navigation-active');
   mapPanel.classList.remove('navigation-mode');
@@ -1091,6 +1145,7 @@ const startNavigation = () => {
       return;
     }
     navigationActive = true;
+    navigationBanner.hidden = false;
     navigationPanel.hidden = false;
     routeSheet.classList.add('navigation-active');
     mapPanel.classList.add('navigation-mode');
@@ -1172,6 +1227,7 @@ routeConfirmButton.addEventListener('click', async () => {
     routeSummary.append(metrics, caveat);
     routeSummary.hidden = false;
     routeCalculated = true;
+    updateNavigationStep(origin.coordinates, { speak: false });
     routeStateText.textContent = tr('Trajet prêt à confirmer', 'Route ready to confirm');
     message.textContent = routeCapabilitiesMessage(route);
   } catch (error) {

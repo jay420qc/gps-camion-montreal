@@ -34,6 +34,15 @@
           <div id="destination-results" class="destination-results" role="status" aria-live="polite" hidden></div>
         </form>
 
+        <section id="navigation-banner" class="navigation-banner" aria-label="Prochaine indication" hidden>
+          <div class="next-instruction">
+            <span id="nav-turn-icon" class="nav-turn-icon" aria-hidden="true">↑</span>
+            <small id="nav-instruction-label">PROCHAINE MANŒUVRE</small>
+            <strong id="nav-instruction">Préparation de la navigation…</strong>
+            <span id="nav-distance"></span>
+          </div>
+        </section>
+
         <div class="map-controls">
           <button id="map-view-toggle" class="map-view-toggle" type="button" aria-pressed="false" title="L’image satellite utilise plus de données LTE.">
             <span class="map-view-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m12 3 8.5 4.6L12 12.2 3.5 7.6 12 3Z"/><path d="m3.5 12 8.5 4.6 8.5-4.6M3.5 16.4 12 21l8.5-4.6M12 12.2V21"/></svg></span><span class="map-view-label">Vue satellite 3D</span><span class="switch" aria-hidden="true"></span>
@@ -88,12 +97,6 @@
             <label><input id="restriction-acknowledge" type="checkbox" /> J’ai vérifié et je veux démarrer quand même.</label>
           </section>
           <section id="navigation-panel" class="navigation-panel" aria-label="Navigation en cours" hidden>
-            <div class="next-instruction">
-              <span id="nav-turn-icon" class="nav-turn-icon" aria-hidden="true">↑</span>
-              <small id="nav-instruction-label">PROCHAINE MANŒUVRE</small>
-              <strong id="nav-instruction">Préparation de la navigation…</strong>
-              <span id="nav-distance"></span>
-            </div>
             <div class="navigation-metrics"><span id="nav-eta">—</span><span id="nav-remaining">—</span><span id="nav-gps-quality" class="gps-quality" data-quality="unknown" title="Précision estimée par le GPS du téléphone">GPS —</span></div>
             <div class="navigation-actions"><button id="nav-recalculate" type="button">Recalculer</button><button id="nav-stop" type="button">Terminer</button></div>
           </section>

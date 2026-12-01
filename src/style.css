@@ -100,6 +100,15 @@ button { -webkit-tap-highlight-color: transparent; }
 .next-instruction strong { grid-column: 2; overflow: hidden; color: #244440; font: 700 15px 'Manrope', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .next-instruction > span:not(.nav-turn-icon) { grid-column: 3; color: #477257; font-size: 10px; font-weight: 800; white-space: nowrap; }
 .nav-turn-icon { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: #163e3d; color: #f7faf5; font: 800 31px 'Manrope', sans-serif; line-height: 1; }
+.navigation-banner {
+  position: absolute; z-index: 3; top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: 14px; left: 14px;
+  min-height: 68px; display: flex; align-items: center; border: 1px solid #ffffffc9; border-radius: 17px;
+  padding: 8px 12px; background: #fffefaF5; box-shadow: 0 5px 20px #1d393529;
+}
+.navigation-banner .next-instruction { width: 100%; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 2px 9px; }
+.navigation-banner .nav-turn-icon { width: 42px; height: 42px; border-radius: 13px; font-size: 27px; }
+.navigation-banner .next-instruction strong { font-size: 13px; }
+.map-panel.route-ready-mode:not(.route-searching) .destination-search { display: none; }
 .navigation-metrics { display: flex; justify-content: space-between; color: #72807a; font-size: 9px; }
 .gps-quality { font-weight: 800; white-space: nowrap; }
 .gps-quality[data-quality="good"] { color: #2f7b55; }
@@ -320,22 +329,23 @@ button:focus-visible, input:focus-visible { outline: 3px solid #4ca58a; outline-
 .map-panel.route-sheet-collapsed .traffic-legend { bottom: calc(64px + env(safe-area-inset-bottom)); }
 
 .truck-direction-marker {
-  position: relative; display: grid; place-items: center; width: 48px; height: 56px; pointer-events: none;
+  position: relative; display: grid; place-items: center; width: 56px; height: 72px; pointer-events: none;
 }
 .truck-direction-halo {
-  position: absolute; width: 30px; height: 30px; border: 2px solid #fff; border-radius: 50%;
-  background: #176b5933; box-shadow: 0 1px 7px #173c3555;
+  position: absolute; width: 36px; height: 36px; border: 2px solid #fff; border-radius: 50%;
+  background: #176b592b; box-shadow: 0 1px 8px #173c3555;
 }
 .truck-direction-icon {
-  position: absolute; inset: 0; width: 48px; height: 56px; overflow: visible;
+  position: absolute; inset: 0; width: 56px; height: 72px; overflow: visible;
   filter: drop-shadow(0 2px 3px #173c3555);
 }
-.truck-direction-icon .truck-body { fill: #176b59; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
-.truck-direction-icon .truck-cargo { fill: #dcebe3; stroke: #fff; stroke-width: 1.5; }
+.truck-direction-icon .truck-body { fill: #176b59; stroke: #fff; stroke-width: 2.2; stroke-linejoin: round; }
+.truck-direction-icon .truck-cargo { fill: #e7f2eb; stroke: #fff; stroke-width: 1.5; }
+.truck-direction-icon .truck-cargo-ribs { fill: none; stroke: #9eb9aa; stroke-width: 1; stroke-linecap: round; }
 .truck-direction-icon .truck-cab { fill: #176b59; stroke: #fff; stroke-width: 1.5; }
 .truck-direction-icon .truck-window { fill: #a3dfcd; stroke: #fff; stroke-width: 1; }
-.truck-direction-icon .truck-wheels { fill: none; stroke: #173e3d; stroke-width: 3.5; stroke-linecap: round; }
-.truck-direction-icon .truck-front { fill: #f5aa4b; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
+.truck-direction-icon .truck-wheels { fill: none; stroke: #173e3d; stroke-width: 3.2; stroke-linecap: square; }
+.truck-direction-icon .truck-front { fill: #f5aa4b; stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; }
 
 @media (max-width: 799px) {
   .map-topbar { top: max(8px, env(safe-area-inset-top)); left: 10px; right: 10px; gap: 6px; }
@@ -350,6 +360,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid #4ca58a; outline-
   .destination-search input { height: 34px; font-size: 13px; }
   .destination-search button[type="submit"] { width: 36px; height: 36px; border-radius: 11px; font-size: 19px; }
   .maplibregl-ctrl-top-right { top: calc(max(8px, env(safe-area-inset-top)) + 112px) !important; right: 10px !important; }
+  .navigation-banner { top: calc(max(8px, env(safe-area-inset-top)) + 50px); right: 10px; left: 10px; min-height: 62px; border-radius: 15px; padding: 6px 8px; }
+  .navigation-banner .next-instruction { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 2px 7px; }
+  .navigation-banner .nav-turn-icon { width: 38px; height: 38px; border-radius: 12px; font-size: 25px; }
+  .navigation-banner .next-instruction strong { font-size: 11px; }
+  .map-panel.route-ready-mode .maplibregl-ctrl-top-right { top: calc(max(8px, env(safe-area-inset-top)) + 122px) !important; }
   .map-controls { right: 10px; bottom: calc(274px + env(safe-area-inset-bottom)); gap: 6px; }
   .map-view-toggle, .truck-layer-toggle, .traffic-layer-toggle {
     display: grid; place-items: center; width: 38px; min-width: 38px; height: 38px; min-height: 38px;
