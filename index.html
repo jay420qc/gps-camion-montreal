@@ -76,8 +76,18 @@
             </button>
           </div>
           <div id="route-summary" class="route-summary" hidden></div>
+          <section id="restriction-warning" class="restriction-warning" aria-label="Restrictions camion à vérifier" hidden>
+            <strong>Restrictions officielles non confirmées</strong>
+            <p>Vérifie la signalisation et les interdictions camion sur la route avant de continuer.</p>
+            <label><input id="restriction-acknowledge" type="checkbox" /> J’ai vérifié et je veux démarrer quand même.</label>
+          </section>
           <section id="navigation-panel" class="navigation-panel" aria-label="Navigation en cours" hidden>
-            <div class="next-instruction"><small id="nav-instruction-label">PROCHAINE INDICATION</small><strong id="nav-instruction">Préparation de la navigation…</strong><span id="nav-distance"></span></div>
+            <div class="next-instruction">
+              <span id="nav-turn-icon" class="nav-turn-icon" aria-hidden="true">↑</span>
+              <small id="nav-instruction-label">PROCHAINE MANŒUVRE</small>
+              <strong id="nav-instruction">Préparation de la navigation…</strong>
+              <span id="nav-distance"></span>
+            </div>
             <div class="navigation-metrics"><span id="nav-eta">—</span><span id="nav-remaining">—</span></div>
             <div class="navigation-actions"><button id="nav-recalculate" type="button">Recalculer</button><button id="nav-stop" type="button">Terminer</button></div>
           </section>

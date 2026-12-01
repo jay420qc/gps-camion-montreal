@@ -178,10 +178,14 @@ const routeOriginPicker = document.querySelector('#route-origin-picker');
 const routeDestinationPicker = document.querySelector('#route-destination-picker');
 const routeConfirmButton = document.querySelector('#route-confirm');
 const routeSummary = document.querySelector('#route-summary');
+const restrictionWarning = document.querySelector('#restriction-warning');
+const restrictionAcknowledge = document.querySelector('#restriction-acknowledge');
 const routeSheet = document.querySelector('.route-sheet');
+const mapPanel = document.querySelector('.map-panel');
 const navigationPanel = document.querySelector('#navigation-panel');
 const navigationInstruction = document.querySelector('#nav-instruction');
 const navigationDistance = document.querySelector('#nav-distance');
+const navigationTurnIcon = document.querySelector('#nav-turn-icon');
 const navigationEta = document.querySelector('#nav-eta');
 const navigationRemaining = document.querySelector('#nav-remaining');
 const navigationRecalculate = document.querySelector('#nav-recalculate');
@@ -191,7 +195,8 @@ let navigationActive = false;
 let activeRoute = null;
 let routeSteps = [];
 let currentStepIndex = 0;
-let lastSpokenStep = -1;
+let lastProgressMeters = 0;
+let spokenStages = new Map();
 let lastGpsPoint = null;
 let gpsWatchId = null;
 let refreshRouteTimer = null;
@@ -211,9 +216,15 @@ const clearPlannedRoute = () => {
   routeCalculated = false;
   activeRoute = null;
   routeSteps = [];
+  currentStepIndex = 0;
+  lastProgressMeters = 0;
+  spokenStages.clear();
   routeSummary.hidden = true;
+  restrictionWarning.hidden = true;
+  restrictionAcknowledge.checked = false;
   navigationPanel.hidden = true;
   routeSheet.classList.remove('navigation-active');
+  mapPanel.classList.remove('navigation-mode');
   const source = map.getSource('planned-route-source');
   if (source) source.setData(emptyRoute);
   updateRouteButton();
@@ -445,19 +456,28 @@ const requestValhallaRoute = async (from, blockedFeatures = []) => {
   const result = await response.json();
   const trip = result.trip;
   if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || 'truck route not found');
+  let completedLegDistance = 0;
   const legs = trip.legs.map((leg) => {
     const coordinates = decodePolyline6(leg.shape);
+    const cumulativeDistance = [0];
+    for (let index = 1; index < coordinates.length; index += 1) {
+      cumulativeDistance.push(cumulativeDistance[index - 1] + distanceMeters(coordinates[index - 1], coordinates[index]));
+    }
+    const steps = (leg.maneuvers || []).map((maneuver) => {
+      const shapeIndex = Math.min(maneuver.begin_shape_index || 0, coordinates.length - 1);
+      const point = coordinates[shapeIndex];
+      return {
+        routeOffsetInMeters: completedLegDistance + cumulativeDistance[shapeIndex],
+        distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
+        name: maneuver.street_names?.[0] || '',
+        maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
+        verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
+      };
+    });
+    completedLegDistance += cumulativeDistance.at(-1) || 0;
     return {
       geometry: { type: 'LineString', coordinates },
-      steps: (leg.maneuvers || []).map((maneuver) => {
-        const point = coordinates[Math.min(maneuver.begin_shape_index || 0, coordinates.length - 1)];
-        return {
-          distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
-          name: maneuver.street_names?.[0] || '',
-          maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
-          verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
-        };
-      }),
+      steps,
     };
   });
   const coordinates = legs.flatMap((leg, index) => index ? leg.geometry.coordinates.slice(1) : leg.geometry.coordinates);
@@ -512,6 +532,7 @@ const requestTomTomRoute = async (from, blockedFeatures = []) => {
     const previousTime = instructions[index - 1]?.travelTimeInSeconds || 0;
     const point = instruction.point || points[instruction.pointIndex] || points[0];
     return {
+      routeOffsetInMeters: instruction.routeOffsetInMeters,
       distance: Math.max(0, (instruction.routeOffsetInMeters || 0) - previousOffset),
       duration: Math.max(0, (instruction.travelTimeInSeconds || 0) - previousTime),
       name: instruction.street || '',
@@ -519,6 +540,7 @@ const requestTomTomRoute = async (from, blockedFeatures = []) => {
         location: [point.longitude, point.latitude],
         type: instruction.instructionType === 'ARRIVE' ? 'arrive' : 'turn',
         instruction: instruction.message || 'Continuez',
+        code: instruction.maneuver || '',
       },
     };
   });
@@ -606,6 +628,34 @@ const distanceMeters = (a, b) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
+const formatRouteDistance = (meters) => meters >= 1000
+  ? `${new Intl.NumberFormat('fr-CA', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(meters / 1000)} km`
+  : `${Math.max(0, Math.round(meters / 10) * 10)} m`;
+const routeProgressMeters = (point, coordinates, minimumProgress = 0) => {
+  let travelled = 0;
+  let nearest = Infinity;
+  let nearestProgress = 0;
+  const scaleX = 111_320 * Math.cos(point[1] * Math.PI / 180);
+  const pointX = point[0] * scaleX;
+  const pointY = point[1] * 111_320;
+  for (let index = 0; index < coordinates.length - 1; index += 1) {
+    const a = coordinates[index];
+    const b = coordinates[index + 1];
+    const length = distanceMeters(a, b);
+    const ax = a[0] * scaleX; const ay = a[1] * 111_320;
+    const bx = b[0] * scaleX; const by = b[1] * 111_320;
+    const dx = bx - ax; const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((pointX - ax) * dx + (pointY - ay) * dy) / (dx * dx + dy * dy || 1)));
+    const projected = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const progress = travelled + length * t;
+    if (progress >= minimumProgress && distanceMeters(point, projected) < nearest) {
+      nearest = distanceMeters(point, projected);
+      nearestProgress = progress;
+    }
+    travelled += length;
+  }
+  return nearestProgress;
+};
 const distanceFromRoute = (point, coordinates) => {
   const scaleX = 111_320 * Math.cos(point[1] * Math.PI / 180);
   const px = point[0] * scaleX;
@@ -622,47 +672,85 @@ const distanceFromRoute = (point, coordinates) => {
   }
   return nearest;
 };
-const speakInstruction = (step) => {
+const speakInstruction = (step, prefix = '') => {
   if (!window.speechSynthesis) return;
-  const speech = new SpeechSynthesisUtterance(routeStepText(step));
+  const speech = new SpeechSynthesisUtterance([prefix, routeStepText(step)].filter(Boolean).join(', '));
   speech.lang = 'fr-CA';
   speech.rate = 0.94;
   window.speechSynthesis.cancel();
   window.speechSynthesis.speak(speech);
 };
+const turnSymbolFor = (step) => {
+  const code = step.maneuver?.code || '';
+  if (code.includes('ARRIVE')) return '⚑';
+  if (code.includes('UTURN') || code.includes('U_TURN')) return code.includes('RIGHT') ? '↷' : '↶';
+  if (code.includes('ROUNDABOUT')) return '⟳';
+  if (code.includes('LEFT')) return code.includes('SHARP') ? '⤺' : '↰';
+  if (code.includes('RIGHT')) return code.includes('SHARP') ? '⤻' : '↱';
+  if (code.includes('EXIT') || code.includes('RAMP')) return '↗';
+  const type = step.maneuver?.type || '';
+  if (type === 'arrive') return '⚑';
+  if (type.includes('left')) return '↰';
+  if (type.includes('right')) return '↱';
+  if (type === 'roundabout') return '⟳';
+  if (type === 'turn') return '↱';
+  return '↑';
+};
 const updateNavigationStep = (point) => {
   if (!routeSteps.length) return;
+  const coordinates = activeRoute?.geometry?.coordinates || [];
+  if (coordinates.length > 1) {
+    const progress = routeProgressMeters(point, coordinates, Math.max(0, lastProgressMeters - 60));
+    lastProgressMeters = Math.max(lastProgressMeters, progress);
+  }
+  while (currentStepIndex < routeSteps.length - 1) {
+    const candidate = routeSteps[currentStepIndex + 1];
+    if (!Number.isFinite(candidate.routeOffsetInMeters) || candidate.routeOffsetInMeters > lastProgressMeters + 20) break;
+    currentStepIndex += 1;
+  }
   const nextIndex = Math.min(currentStepIndex + 1, routeSteps.length - 1);
   const nextStep = routeSteps[nextIndex];
   const location = nextStep?.maneuver?.location;
-  const distance = location ? distanceMeters(point, location) : null;
+  const distance = Number.isFinite(nextStep?.routeOffsetInMeters)
+    ? Math.max(0, nextStep.routeOffsetInMeters - lastProgressMeters)
+    : location ? distanceMeters(point, location) : null;
   navigationInstruction.textContent = routeStepText(nextStep);
-  navigationDistance.textContent = distance === null ? '' : `${Math.max(0, Math.round(distance / 10) * 10)} m`;
-  if (distance !== null && distance < 35 && currentStepIndex < nextIndex) {
-    currentStepIndex = nextIndex;
-    lastSpokenStep = currentStepIndex;
-  } else if (distance !== null && distance < 260 && lastSpokenStep !== nextIndex) {
-    speakInstruction(nextStep);
-    lastSpokenStep = nextIndex;
+  navigationDistance.textContent = distance === null ? '' : `Dans ${formatRouteDistance(distance)}`;
+  navigationTurnIcon.textContent = turnSymbolFor(nextStep);
+  if (distance !== null) {
+    const previousStage = spokenStages.get(nextIndex) || 0;
+    const stage = distance <= 65 ? 3 : distance <= 300 ? 2 : distance <= 1200 ? 1 : 0;
+    if (stage > previousStage) {
+      const prefix = stage === 3 ? 'Maintenant' : `Dans ${formatRouteDistance(distance)}`;
+      speakInstruction(nextStep, prefix);
+      spokenStages.set(nextIndex, stage);
+    }
+  }
+  if (activeRoute?.distance) {
+    const remainingDistance = Math.max(0, activeRoute.distance - lastProgressMeters);
+    navigationRemaining.textContent = `${formatRouteDistance(remainingDistance)} restantes`;
+    navigationEta.textContent = `Environ ${formatDuration(activeRoute.duration * remainingDistance / activeRoute.distance)} restantes`;
   }
 };
-const recalculateFrom = async (point, { fit = false, automatic = false } = {}) => {
+const recalculateFrom = async (point, { fit = false, automatic = false, allowUnverified = false } = {}) => {
   if (rerouteInFlight || !destination) return false;
   rerouteInFlight = true;
   message.textContent = automatic ? 'Écart détecté : recalcul du trajet camion…' : 'Recalcul du trajet camion…';
   routeStateText.textContent = 'Recalcul en cours';
   try {
     const { route } = await getRoute(point, { forNavigation: true });
-    if (route.properties?.criticalNotices?.length) {
+    if (route.properties?.criticalNotices?.length && !allowUnverified) {
       if (navigationActive) stopNavigation();
       message.textContent = `${route.properties.criticalNotices[0]} Je ne peux pas confirmer ce nouvel itinéraire camion.`;
       routeStateText.textContent = 'Route non vérifiée';
       return false;
     }
+    restrictionWarning.hidden = !route.properties?.criticalNotices?.length;
     activeRoute = route;
     routeSteps = routeStepsFor(route);
     currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
-    lastSpokenStep = currentStepIndex;
+    lastProgressMeters = 0;
+    spokenStages.clear();
     routeCalculated = true;
     renderRoute(route, { fit });
     navigationEta.textContent = `Environ ${formatDuration(route.duration)}`;
@@ -708,13 +796,15 @@ const stopNavigation = () => {
   locateButton.disabled = false;
   navigationPanel.hidden = true;
   routeSheet.classList.remove('navigation-active');
+  mapPanel.classList.remove('navigation-mode');
   routeStateText.textContent = 'Trajet arrêté';
   message.textContent = 'Le suivi GPS est arrêté.';
   updateRouteButton();
 };
 const startNavigation = () => {
-  if (activeRoute?.properties?.criticalNotices?.length) {
-    message.textContent = `${activeRoute.properties.criticalNotices[0]} Navigation bloquée jusqu’à ce que les restrictions puissent être vérifiées.`;
+  if (activeRoute?.properties?.criticalNotices?.length && !restrictionAcknowledge.checked) {
+    restrictionWarning.hidden = false;
+    message.textContent = 'Vérifie les restrictions camion indiquées et confirme la case d’avertissement pour démarrer.';
     return;
   }
   if (!navigator.geolocation) {
@@ -725,7 +815,7 @@ const startNavigation = () => {
   routeConfirmButton.textContent = 'Obtention de la position GPS…';
   navigator.geolocation.getCurrentPosition(async (position) => {
     const point = [position.coords.longitude, position.coords.latitude];
-    const ready = await recalculateFrom(point, { fit: true });
+    const ready = await recalculateFrom(point, { fit: true, allowUnverified: restrictionAcknowledge.checked });
     if (!ready) {
       updateRouteButton();
       return;
@@ -733,8 +823,11 @@ const startNavigation = () => {
     navigationActive = true;
     navigationPanel.hidden = false;
     routeSheet.classList.add('navigation-active');
+    mapPanel.classList.add('navigation-mode');
     routeStateText.textContent = 'Navigation en cours';
-    message.textContent = tomtomKey
+    message.textContent = activeRoute?.properties?.criticalNotices?.length
+      ? 'Navigation active, mais le MTMD n’a pas confirmé toutes les restrictions. Suis les panneaux et interdictions camion.'
+      : tomtomKey
       ? 'Position GNSS active. Circulation TomTom en direct; le trajet sera réévalué toutes les 5 minutes.'
       : 'Position GNSS du téléphone active. Garde l’écran ouvert; les bouchons ne sont pas mesurés.';
     locateButton.disabled = true;
@@ -791,7 +884,10 @@ routeConfirmButton.addEventListener('click', async () => {
     activeRoute = route;
     routeSteps = routeStepsFor(route);
     currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
-    lastSpokenStep = currentStepIndex;
+    lastProgressMeters = 0;
+    spokenStages.clear();
+    restrictionWarning.hidden = !route.properties?.criticalNotices?.length;
+    restrictionAcknowledge.checked = false;
     renderRoute(route);
     routeSummary.replaceChildren();
     const metrics = document.createElement('span');
