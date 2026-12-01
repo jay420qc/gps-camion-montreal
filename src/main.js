@@ -114,7 +114,7 @@ map.once('load', () => {
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#216b63', 'line-width': 5, 'line-opacity': 0.96 },
   });
-  trafficLayerToggle.querySelector('.traffic-label').textContent = 'Entraves en direct';
+  trafficLayerToggle.querySelector('.traffic-label').textContent = tomtomKey ? 'Trafic en direct' : 'Entraves en direct';
   trafficLayerToggle.disabled = false;
 });
 
