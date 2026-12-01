@@ -41,6 +41,10 @@
             <strong id="nav-instruction">Préparation de la navigation…</strong>
             <span id="nav-distance"></span>
           </div>
+          <div id="nav-lanes" class="lane-guidance" hidden>
+            <small id="nav-lanes-label">Voies recommandées</small>
+            <div id="nav-lanes-diagram" class="lane-guidance-diagram" role="img" aria-label=""></div>
+          </div>
         </section>
 
         <div class="map-controls">
@@ -98,6 +102,10 @@
             </button>
           </div>
           <div id="route-summary" class="route-summary" hidden></div>
+          <details id="route-steps-details" class="route-steps-details" hidden>
+            <summary id="route-steps-summary">Voir les étapes et les voies</summary>
+            <ol id="route-steps-list" class="route-steps-list"></ol>
+          </details>
           <section id="restriction-warning" class="restriction-warning" aria-label="Restrictions camion à vérifier" hidden>
             <strong>Restrictions officielles non confirmées</strong>
             <p>Vérifie la signalisation et les interdictions camion sur la route avant de continuer.</p>

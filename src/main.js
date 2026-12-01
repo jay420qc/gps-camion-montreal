@@ -241,6 +241,8 @@ const routeOriginPicker = document.querySelector('#route-origin-picker');
 const routeDestinationPicker = document.querySelector('#route-destination-picker');
 const routeConfirmButton = document.querySelector('#route-confirm');
 const routeSummary = document.querySelector('#route-summary');
+const routeStepsDetails = document.querySelector('#route-steps-details');
+const routeStepsList = document.querySelector('#route-steps-list');
 const restrictionWarning = document.querySelector('#restriction-warning');
 const restrictionAcknowledge = document.querySelector('#restriction-acknowledge');
 const routeSheet = document.querySelector('.route-sheet');
@@ -251,6 +253,8 @@ const navigationPanel = document.querySelector('#navigation-panel');
 const navigationInstruction = document.querySelector('#nav-instruction');
 const navigationDistance = document.querySelector('#nav-distance');
 const navigationTurnIcon = document.querySelector('#nav-turn-icon');
+const navigationLanes = document.querySelector('#nav-lanes');
+const navigationLanesDiagram = document.querySelector('#nav-lanes-diagram');
 const navigationEta = document.querySelector('#nav-eta');
 const navigationRemaining = document.querySelector('#nav-remaining');
 const navigationGpsQuality = document.querySelector('#nav-gps-quality');
@@ -408,6 +412,8 @@ const applyLanguage = () => {
   attr('#navigation-banner', 'aria-label', tr('Prochaine indication', 'Next direction'));
   attr('#navigation-panel', 'aria-label', tr('Navigation en cours', 'Navigation in progress'));
   set('#nav-instruction-label', tr('PROCHAINE MANŒUVRE', 'NEXT TURN'));
+  set('#nav-lanes-label', tr('Voies recommandées', 'Recommended lanes'));
+  set('#route-steps-summary', tr('Voir les étapes et les voies', 'View steps and lanes'));
   attr('#nav-gps-quality', 'title', tr('Précision estimée par le GPS du téléphone, en mètres', 'Estimated accuracy from the phone GPS, in metres'));
   set('#nav-recalculate', tr('Recalculer', 'Recalculate')); set('#nav-stop', tr('Terminer', 'End trip'));
   set('.profile-panel-header small', tr('TYPE DE TRAJET', 'ROUTE TYPE'));
@@ -483,6 +489,8 @@ const clearPlannedRoute = () => {
   routeCalculated = false;
   activeRoute = null;
   routeSteps = [];
+  renderRouteSteps();
+  navigationLanes.hidden = true;
   currentStepIndex = 0;
   lastProgressMeters = 0;
   spokenStages.clear();
@@ -582,8 +590,9 @@ const decodePolyline6 = (encoded) => {
 const valhallaManeuverType = (type) => ({
   1: 'depart', 2: 'depart', 3: 'depart', 4: 'arrive', 5: 'arrive', 6: 'arrive',
   9: 'turn', 10: 'turn', 11: 'turn', 12: 'turn', 13: 'turn', 14: 'turn', 15: 'turn', 16: 'turn',
-  17: 'on ramp', 18: 'on ramp', 19: 'on ramp', 20: 'off ramp', 21: 'off ramp',
-  25: 'merge', 26: 'roundabout', 27: 'roundabout', 37: 'merge', 38: 'merge',
+  17: 'on ramp', 18: 'on ramp right', 19: 'on ramp left', 20: 'off ramp right', 21: 'off ramp left',
+  22: 'stay straight', 23: 'stay right', 24: 'stay left',
+  25: 'merge', 26: 'roundabout', 27: 'roundabout', 37: 'merge right', 38: 'merge left',
 }[type] || 'continue');
 const mercator = ([lon, lat]) => {
   const safeLat = Math.max(-85, Math.min(85, lat));
@@ -717,7 +726,7 @@ const requestValhallaRoute = async (from, blockedFeatures = [], mode = routeMode
   const costing = mode === 'car' ? 'auto' : 'truck';
   const request = {
     locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
-    costing, units: 'kilometers', language: language === 'fr' ? 'fr-CA' : 'en-US',
+    costing, units: 'kilometers', language: language === 'fr' ? 'fr-CA' : 'en-US', turn_lanes: true, roundabout_exits: true,
     ...(mode === 'truck' ? { costing_options: { truck: {
       height: profile.height * 0.3048, width: profile.width * 0.0254,
       length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
@@ -747,8 +756,14 @@ const requestValhallaRoute = async (from, blockedFeatures = [], mode = routeMode
         routeOffsetInMeters: completedLegDistance + cumulativeDistance[shapeIndex],
         distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
         name: maneuver.street_names?.[0] || '',
-        maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
+        maneuver: {
+          location: point, type: valhallaManeuverType(maneuver.type),
+          instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez',
+          modifier: '', lanes: maneuver.lanes || [], sign: maneuver.sign || null,
+        },
+        verbal_transition_alert_instruction: maneuver.verbal_transition_alert_instruction || '',
         verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
+        verbal_multi_cue: maneuver.verbal_multi_cue === true,
       };
     });
     completedLegDistance += cumulativeDistance.at(-1) || 0;
@@ -774,9 +789,11 @@ const requestTomTomRoute = async (from, blockedFeatures = [], mode = routeMode) 
       vehicleWeight: String(Math.round(profile.gvwr * 0.45359237)),
     } : {}),
     instructionsType: 'text', instructionAnnouncementPoints: 'all',
-    language: language === 'fr' ? 'fr-CA' : 'en-CA', sectionType: 'traffic', computeTravelTimeFor: 'all',
+    language: language === 'fr' ? 'fr-CA' : 'en-CA', computeTravelTimeFor: 'all',
   };
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  url.searchParams.append('sectionType', 'traffic');
+  url.searchParams.append('sectionType', 'lanes');
   const rectangles = blockedFeatures.flatMap((feature) => {
     const points = feature.geometry?.coordinates?.[0] || [];
     if (!points.length) return [];
@@ -806,10 +823,23 @@ const requestTomTomRoute = async (from, blockedFeatures = [], mode = routeMode) 
   const points = sourceRoute.legs.flatMap((leg, index) => (leg.points || []).map((point, pointIndex) =>
     index && pointIndex === 0 ? null : [point.longitude, point.latitude]).filter(Boolean));
   const instructions = sourceRoute.guidance?.instructions || [];
+  const laneSections = (sourceRoute.sections || []).filter((section) => section.sectionType?.toLowerCase() === 'lanes');
+  const cumulativeOffsets = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    cumulativeOffsets.push(cumulativeOffsets[index - 1] + distanceMeters(points[index - 1], points[index]));
+  }
   const steps = instructions.map((instruction, index) => {
     const previousOffset = instructions[index - 1]?.routeOffsetInMeters || 0;
     const previousTime = instructions[index - 1]?.travelTimeInSeconds || 0;
     const point = instruction.point || points[instruction.pointIndex] || points[0];
+    const instructionOffset = Number(instruction.routeOffsetInMeters) || 0;
+    const laneSection = laneSections
+      .map((section) => ({
+        section,
+        offset: cumulativeOffsets[Math.min(Number(section.endPointIndex) || 0, cumulativeOffsets.length - 1)] || 0,
+      }))
+      .filter(({ offset }) => instructionOffset >= offset - 25 && instructionOffset - offset <= 200)
+      .sort((a, b) => Math.abs(instructionOffset - a.offset) - Math.abs(instructionOffset - b.offset))[0]?.section;
     return {
       routeOffsetInMeters: instruction.routeOffsetInMeters,
       distance: Math.max(0, (instruction.routeOffsetInMeters || 0) - previousOffset),
@@ -820,6 +850,7 @@ const requestTomTomRoute = async (from, blockedFeatures = [], mode = routeMode) 
         type: instruction.instructionType === 'ARRIVE' ? 'arrive' : 'turn',
         instruction: instruction.message || tr('Continuez', 'Continue'),
         code: instruction.maneuver || '',
+        lanes: laneSection?.lanes?.map((lane) => ({ directions: lane.directions || [], follow: lane.follow || '' })) || [],
       },
     };
   });
@@ -888,18 +919,39 @@ const renderRoute = (route, { fit = true } = {}) => {
   }
 };
 const routeStepsFor = (route) => (route.legs || []).flatMap((leg) => leg.steps || []);
+const maneuverSignText = (sign) => {
+  if (!sign) return '';
+  const texts = (items) => (items || []).map((item) => typeof item === 'string' ? item : item?.text).filter(Boolean);
+  const exits = texts(sign.exit_number_elements).slice(0, 2);
+  const branches = texts(sign.exit_branch_elements).slice(0, 2);
+  const toward = texts(sign.exit_toward_elements).slice(0, 2);
+  return [
+    ...exits.map((exit) => tr(`sortie ${exit}`, `exit ${exit}`)),
+    ...branches,
+    ...toward.map((place) => tr(`direction ${place}`, `toward ${place}`)),
+  ].join(' · ');
+};
 const routeStepText = (step) => {
   const banners = step.bannerInstructions || step.banner_instructions || [];
   if (banners[0]?.primary?.text) return banners[0].primary.text;
-  if (step.maneuver?.instruction) return step.maneuver.instruction;
+  const instruction = step.maneuver?.instruction;
+  if (instruction) {
+    const signText = maneuverSignText(step.maneuver.sign);
+    const additionalSigns = signText && !instruction.toLocaleLowerCase().includes(signText.toLocaleLowerCase()) ? signText : '';
+    return [instruction, additionalSigns].filter(Boolean).join(' · ');
+  }
   const maneuver = step.maneuver || {};
   const typeText = (language === 'en' ? {
-    depart: 'Continue', turn: 'Turn', merge: 'Merge', fork: 'Take the fork',
-    'on ramp': 'Take the ramp', 'off ramp': 'Take the exit', roundabout: 'At the roundabout',
+    depart: 'Continue', turn: 'Turn', merge: 'Merge', 'merge left': 'Merge left', 'merge right': 'Merge right', fork: 'Take the fork',
+    'on ramp': 'Take the ramp', 'on ramp left': 'Take the ramp on the left', 'on ramp right': 'Take the ramp on the right',
+    'off ramp': 'Take the exit', 'off ramp left': 'Take the exit on the left', 'off ramp right': 'Take the exit on the right',
+    'stay straight': 'Stay straight', 'stay left': 'Stay left', 'stay right': 'Stay right', roundabout: 'At the roundabout',
     arrive: 'You have arrived', continue: 'Continue',
   } : {
-    depart: 'Continuez', turn: 'Tournez', merge: 'Rejoignez', fork: 'Prenez la bifurcation',
-    'on ramp': 'Prenez la bretelle', 'off ramp': 'Prenez la sortie', roundabout: 'Au rond-point',
+    depart: 'Continuez', turn: 'Tournez', merge: 'Rejoignez', 'merge left': 'Rejoignez à gauche', 'merge right': 'Rejoignez à droite', fork: 'Prenez la bifurcation',
+    'on ramp': 'Prenez la bretelle', 'on ramp left': 'Prenez la bretelle à gauche', 'on ramp right': 'Prenez la bretelle à droite',
+    'off ramp': 'Prenez la sortie', 'off ramp left': 'Prenez la sortie à gauche', 'off ramp right': 'Prenez la sortie à droite',
+    'stay straight': 'Restez tout droit', 'stay left': 'Restez à gauche', 'stay right': 'Restez à droite', roundabout: 'Au rond-point',
     arrive: 'Vous êtes arrivé', continue: 'Continuez',
   })[maneuver.type] || tr('Continuez', 'Continue');
   const modifierText = (language === 'en' ? {
@@ -912,6 +964,84 @@ const routeStepText = (step) => {
     'sharp left': 'fortement à gauche', 'sharp right': 'fortement à droite',
   })[maneuver.modifier] || '';
   return [typeText, modifierText].filter(Boolean).join(' ') + (step.name ? tr(` sur ${step.name}`, ` onto ${step.name}`) : '');
+};
+const laneDirectionSymbols = [
+  [4, '⤺'], [8, '↰'], [16, '↖'], [2, '↑'], [32, '↗'], [64, '↱'],
+  [128, '⤻'], [256, '↶'], [512, '⇦'], [1024, '⇨'],
+];
+const namedLaneSymbols = {
+  STRAIGHT: '↑', SLIGHT_RIGHT: '↗', RIGHT: '↱', SHARP_RIGHT: '⤻', RIGHT_U_TURN: '↷',
+  SLIGHT_LEFT: '↖', LEFT: '↰', SHARP_LEFT: '⤺', LEFT_U_TURN: '↶',
+};
+const lanePreferredField = (lanes) => lanes.some((lane) => lane.follow)
+  ? 'follow'
+  : lanes.some((lane) => Number(lane.active) > 0) ? 'active' : 'valid';
+const laneIsRecommended = (lane, field) => field === 'follow' ? Boolean(lane.follow) : Number(lane[field]) > 0;
+const laneSymbolsFor = (lane, field) => Array.isArray(lane.directions)
+  ? lane.directions.map((direction) => namedLaneSymbols[direction]).filter(Boolean)
+  : laneDirectionSymbols.filter(([mask]) => ((Number(lane.directions) || Number(lane[field]) || 1) & mask) !== 0)
+    .map(([, symbol]) => symbol);
+const renderLaneGuidance = (step) => {
+  const lanes = step?.maneuver?.lanes;
+  if (!Array.isArray(lanes) || !lanes.length) {
+    navigationLanes.hidden = true;
+    navigationLanesDiagram.replaceChildren();
+    return;
+  }
+  const preferredField = lanePreferredField(lanes);
+  if (!lanes.some((lane) => laneIsRecommended(lane, preferredField))) {
+    navigationLanes.hidden = true;
+    navigationLanesDiagram.replaceChildren();
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  const accessibleLanes = [];
+  lanes.forEach((lane, index) => {
+    const recommended = laneIsRecommended(lane, preferredField);
+    const laneElement = document.createElement('span');
+    laneElement.className = `lane-guidance-lane${recommended ? ' is-recommended' : ''}`;
+    const symbols = laneSymbolsFor(lane, preferredField);
+    laneElement.textContent = symbols.join(' ') || '·';
+    const spokenLane = tr(`voie ${index + 1}`, `lane ${index + 1}`);
+    laneElement.setAttribute('aria-label', recommended
+      ? tr(`${spokenLane}, recommandée`, `${spokenLane}, recommended`)
+      : tr(spokenLane, spokenLane));
+    laneElement.title = laneElement.getAttribute('aria-label');
+    if (recommended) accessibleLanes.push(spokenLane);
+    fragment.append(laneElement);
+  });
+  navigationLanesDiagram.replaceChildren(fragment);
+  navigationLanesDiagram.setAttribute('aria-label', tr(
+    `Voies de gauche à droite. Prends ${accessibleLanes.join(' ou ')}.`,
+    `Lanes from left to right. Use ${accessibleLanes.join(' or ')}.`,
+  ));
+  navigationLanes.hidden = false;
+};
+const renderRouteSteps = () => {
+  routeStepsList.replaceChildren();
+  if (!routeSteps.length) {
+    routeStepsDetails.hidden = true;
+    return;
+  }
+  routeSteps.forEach((step) => {
+    const item = document.createElement('li');
+    const distance = Number.isFinite(step.routeOffsetInMeters) ? formatRouteDistance(step.routeOffsetInMeters) : '';
+    item.textContent = [distance, routeStepText(step)].filter(Boolean).join(' · ');
+    const lanes = step.maneuver?.lanes || [];
+    const preferredField = lanePreferredField(lanes);
+    const recommendedLanes = lanes.flatMap((lane, index) => laneIsRecommended(lane, preferredField) ? [index + 1] : []);
+    if (recommendedLanes.length) {
+      const laneHint = document.createElement('small');
+      laneHint.className = 'route-steps-lanes';
+      laneHint.textContent = tr(
+        `Voie${recommendedLanes.length > 1 ? 's' : ''} ${recommendedLanes.join(' ou ')} à privilégier`,
+        `Prefer lane${recommendedLanes.length > 1 ? 's' : ''} ${recommendedLanes.join(' or ')}`,
+      );
+      item.append(laneHint);
+    }
+    routeStepsList.append(item);
+  });
+  routeStepsDetails.hidden = false;
 };
 const distanceMeters = (a, b) => {
   const rad = Math.PI / 180;
@@ -1033,9 +1163,15 @@ const distanceFromRoute = (point, coordinates) => {
   }
   return nearest;
 };
-const speakInstruction = (step, prefix = '') => {
+const speakInstruction = (step, prefix = '', { early = false } = {}) => {
   if (!window.speechSynthesis) return;
-  const speech = new SpeechSynthesisUtterance([prefix, routeStepText(step)].filter(Boolean).join(', '));
+  const verbalInstruction = early
+    ? step.verbal_transition_alert_instruction || routeStepText(step)
+    : step.verbal_pre_transition_instruction || routeStepText(step);
+  const laneCue = step.maneuver?.lanes?.some((lane) => lane.follow || Number(lane.active) > 0 || Number(lane.valid) > 0)
+    ? tr('Place-toi dans une des voies en vert affichées.', 'Move into one of the highlighted lanes.')
+    : '';
+  const speech = new SpeechSynthesisUtterance([prefix, verbalInstruction, laneCue].filter(Boolean).join(', '));
   speech.lang = language === 'fr' ? 'fr-CA' : 'en-CA';
   speech.rate = 0.94;
   window.speechSynthesis.cancel();
@@ -1075,6 +1211,7 @@ const updateNavigationStep = (point, { speak = true, accuracy = 50, maxProgressA
   }
   const nextIndex = Math.min(currentStepIndex + 1, routeSteps.length - 1);
   const nextStep = routeSteps[nextIndex];
+  renderLaneGuidance(nextStep);
   const location = nextStep?.maneuver?.location;
   const distance = Number.isFinite(nextStep?.routeOffsetInMeters)
     ? Math.max(0, nextStep.routeOffsetInMeters - lastProgressMeters)
@@ -1084,10 +1221,14 @@ const updateNavigationStep = (point, { speak = true, accuracy = 50, maxProgressA
   navigationTurnIcon.textContent = turnSymbolFor(nextStep);
   if (distance !== null) {
     const previousStage = spokenStages.get(nextIndex) || 0;
-    const stage = distance <= 65 ? 3 : distance <= 300 ? 2 : distance <= 1200 ? 1 : 0;
+    const maneuverType = nextStep?.maneuver?.type;
+    const needsEarlyNotice = ['on ramp', 'off ramp', 'fork', 'merge'].some((type) => maneuverType?.includes(type))
+      || Boolean(maneuverSignText(nextStep?.maneuver?.sign));
+    const earlyNoticeDistance = needsEarlyNotice ? 3000 : 1500;
+    const stage = distance <= 65 ? 3 : distance <= 300 ? 2 : distance <= earlyNoticeDistance ? 1 : 0;
     if (speak && stage > previousStage) {
       const prefix = stage === 3 ? tr('Maintenant', 'Now') : tr(`Dans ${formatRouteDistance(distance)}`, `In ${formatRouteDistance(distance)}`);
-      speakInstruction(nextStep, prefix);
+      speakInstruction(nextStep, prefix, { early: stage === 1 });
       spokenStages.set(nextIndex, stage);
     }
   }
@@ -1118,6 +1259,7 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
     restrictionWarning.hidden = !route.properties?.criticalNotices?.length;
     activeRoute = route;
     routeSteps = routeStepsFor(route);
+    renderRouteSteps();
     currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
     lastProgressMeters = 0;
     lastRenderedRouteProgressMeters = 0;
@@ -1291,6 +1433,7 @@ routeConfirmButton.addEventListener('click', async () => {
   const { route } = await getRoute(origin.coordinates);
     activeRoute = route;
     routeSteps = routeStepsFor(route);
+    renderRouteSteps();
     currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
     lastProgressMeters = 0;
     spokenStages.clear();

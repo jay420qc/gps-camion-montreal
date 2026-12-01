@@ -107,6 +107,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .route-confirm:active:not(:disabled) { transform: translateY(1px); }
 .route-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 9px 0 0 28px; color: #3f7658; font-size: 11px; font-weight: 800; }
 .route-summary small { color: #8a755b; font-size: 8px; font-weight: 500; }
+.route-steps-details { margin: 8px 0 0 28px; border: 1px solid #e0e8e1; border-radius: 12px; background: #f8faf6; }
+.route-steps-details[hidden] { display: none; }
+.route-steps-details > summary { padding: 9px 11px; color: #176b59; font-size: 10px; font-weight: 800; cursor: pointer; }
+.route-steps-list { display: grid; gap: 0; max-height: 210px; overflow: auto; margin: 0; padding: 0 11px 8px 30px; }
+.route-steps-list li { padding: 7px 0 7px 2px; border-top: 1px solid #e7ece7; color: #324b43; font-size: 10px; line-height: 1.4; }
+.route-steps-list li::marker { color: #6d8b78; font-size: 9px; font-weight: 800; }
+.route-steps-lanes { display: block; margin-top: 3px; color: #176b59; font-size: 9px; font-weight: 800; }
 .navigation-panel { display: grid; gap: 8px; margin-top: 4px; }
 .next-instruction { min-width: 0; display: grid; grid-template-columns: 50px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 4px 9px; }
 .next-instruction small { grid-column: 2 / -1; color: #8d9891; font-size: 7px; font-weight: 800; letter-spacing: .12em; }
@@ -115,12 +122,18 @@ button { -webkit-tap-highlight-color: transparent; }
 .nav-turn-icon { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 15px; background: #163e3d; color: #f7faf5; font: 800 31px 'Manrope', sans-serif; line-height: 1; }
 .navigation-banner {
   position: absolute; z-index: 3; top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: 14px; left: 14px;
-  min-height: 68px; display: flex; align-items: center; border: 1px solid #ffffffc9; border-radius: 17px;
+  min-height: 68px; display: grid; align-items: center; gap: 5px; border: 1px solid #ffffffc9; border-radius: 17px;
   padding: 8px 12px; background: #fffefaF5; box-shadow: 0 5px 20px #1d393529;
 }
 .navigation-banner .next-instruction { width: 100%; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 2px 9px; }
 .navigation-banner .nav-turn-icon { width: 42px; height: 42px; border-radius: 13px; font-size: 27px; }
 .navigation-banner .next-instruction strong { font-size: 13px; }
+.lane-guidance { display: flex; align-items: center; gap: 9px; border-top: 1px solid #e8ede8; padding: 5px 0 1px 51px; }
+.lane-guidance[hidden] { display: none; }
+.lane-guidance > small { flex: 0 0 auto; color: #677a70; font-size: 9px; font-weight: 800; }
+.lane-guidance-diagram { display: flex; align-items: stretch; gap: 3px; min-width: 0; }
+.lane-guidance-lane { display: grid; place-items: center; width: 24px; min-height: 28px; border: 1px solid #cbd7d0; border-radius: 5px; background: #f4f7f3; color: #66766f; font-size: 12px; line-height: 1; }
+.lane-guidance-lane.is-recommended { border-color: #176b59; background: #176b59; color: white; box-shadow: 0 1px 4px #176b5940; }
 .map-panel.route-ready-mode:not(.route-searching) .destination-search { display: none; }
 .navigation-metrics { display: flex; justify-content: space-between; color: #72807a; font-size: 9px; }
 .gps-quality { font-weight: 800; white-space: nowrap; }
