@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 11637)
+Total output lines: 965
+
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -27,6 +30,11 @@ const truckLegend = document.querySelector('#truck-legend');
 const truckLegendClose = document.querySelector('#truck-legend-close');
 const trafficLayerToggle = document.querySelector('#traffic-layer-toggle');
 const trafficLegend = document.querySelector('#traffic-legend');
+const tomtomKey = import.meta.env.VITE_TOMTOM_API_KEY || '';
+const trafficTileUrl = (z, x, y, refreshedAt = 0) =>
+  `https://api.tomtom.com/traffic/map/4/tile/flow/relative/${z}/${x}/${y}.png?key=${encodeURIComponent(tomtomKey)}&tileSize=256&refresh=${refreshedAt}`;
+const incidentTileUrl = (z, x, y, refreshedAt = 0) =>
+  `https://api.tomtom.com/traffic/map/4/tile/incidents/s3/${z}/${x}/${y}.png?key=${encodeURIComponent(tomtomKey)}&tileSize=256&refresh=${refreshedAt}`;
 const mtmdTrafficTileUrl = (cacheKey = Math.floor(Date.now() / 600_000)) => `https://ws.mapserver.transports.gouv.qc.ca/swtq?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=chantiers_mtmdet,evenements&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&refresh=${cacheKey}`;
 map.once('load', () => {
   map.addSource('truck-network-source', {
@@ -59,11 +67,41 @@ map.once('load', () => {
     layout: { visibility: 'none' },
     paint: { 'raster-opacity': 0.92 },
   });
+  if (tomtomKey) {
+    map.addSource('tomtom-flow-source', {
+      type: 'raster',
+      tiles: [trafficTileUrl('{z}', '{x}', '{y}')],
+      tileSize: 256,
+      attribution: '© <a href="https://www.tomtom.com/traffic-index/">TomTom Traffic</a>',
+    });
+    map.addLayer({
+      id: 'tomtom-flow-layer',
+      type: 'raster',
+      source: 'tomtom-flow-source',
+      layout: { visibility: 'none' },
+      paint: { 'raster-opacity': 0.86 },
+    });
+    map.addSource('tomtom-incidents-source', {
+      type: 'raster',
+      tiles: [incidentTileUrl('{z}', '{x}', '{y}')],
+      tileSize: 256,
+    });
+    map.addLayer({
+      id: 'tomtom-incidents-layer',
+      type: 'raster',
+      source: 'tomtom-incidents-source',
+      layout: { visibility: 'none' },
+      paint: { 'raster-opacity': 0.95 },
+    });
+    trafficLayerToggle.querySelector('.traffic-label').textContent = 'Trafic en direct';
+  }
 
   map.addSource('planned-route-source', {
     type: 'geojson',
     data: { type: 'FeatureCollection', features: [] },
-    attribution: 'Calcul routier © <a href="https://valhalla.github.io/valhalla/">Valhalla</a>',
+    attribution: tomtomKey
+      ? 'Calcul routier et trafic © <a href="https://www.tomtom.com/traffic-index/">TomTom Traffic</a>'
+      : 'Calcul routier © <a href="https://valhalla.github.io/valhalla/">Valhalla</a>',
   });
   map.addLayer({
     id: 'planned-route-casing',
@@ -98,17 +136,34 @@ trafficLayerToggle.addEventListener('click', () => {
   const isVisible = map.getLayoutProperty('mtmd-live-events-layer', 'visibility') === 'visible';
   const willBeVisible = !isVisible;
   map.setLayoutProperty('mtmd-live-events-layer', 'visibility', willBeVisible ? 'visible' : 'none');
+  if (tomtomKey && map.getLayer('tomtom-flow-layer')) {
+    map.setLayoutProperty('tomtom-flow-layer', 'visibility', willBeVisible ? 'visible' : 'none');
+    map.setLayoutProperty('tomtom-incidents-layer', 'visibility', willBeVisible ? 'visible' : 'none');
+  }
   trafficLayerToggle.setAttribute('aria-pressed', String(willBeVisible));
   trafficLegend.hidden = !willBeVisible;
-  trafficLegend.querySelector('.traffic-description').textContent = 'Travaux et avertissements officiels du MTMD. Cette couche ne montre pas les vitesses de congestion.';
-  if (willBeVisible) map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
+  trafficLegend.querySelector('.traffic-description').textContent = tomtomKey
+    ? 'Circulation et incidents TomTom en direct, plus travaux et avertissements officiels du MTMD.'
+    : 'Travaux et avertissements officiels du MTMD. Aucune vitesse de congestion en direct configurée.';
+  if (willBeVisible) {
+    map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
+    if (tomtomKey) refreshTomTomTraffic();
+  }
 });
 document.querySelector('#traffic-legend-close').addEventListener('click', () => { trafficLegend.hidden = true; });
+
+const refreshTomTomTraffic = () => {
+  if (!tomtomKey || !map.getSource('tomtom-flow-source')) return;
+  const refreshedAt = Math.floor(Date.now() / 300_000);
+  map.getSource('tomtom-flow-source').setTiles([trafficTileUrl('{z}', '{x}', '{y}', refreshedAt)]);
+  map.getSource('tomtom-incidents-source').setTiles([incidentTileUrl('{z}', '{x}', '{y}', refreshedAt)]);
+};
 
 window.setInterval(() => {
   if (map.getLayer('mtmd-live-events-layer')
     && map.getLayoutProperty('mtmd-live-events-layer', 'visibility') === 'visible') {
     map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
+    refreshTomTomTraffic();
   }
 }, 600_000);
 
@@ -211,7 +266,7 @@ const formatDuration = (seconds) => {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
 const routeCapabilitiesMessage = (route, action = 'Calcul terminé') => {
-  const traffic = 'vitesses de congestion en direct indisponibles';
+  const traffic = route.properties?.liveTraffic ? 'circulation TomTom en direct appliquée' : 'calcul sans trafic en direct';
   const official = route.properties?.officialCheck ? 'restrictions MTMD vérifiées et appliquées' : 'réseau officiel MTMD non vérifié';
   const warning = route.properties?.criticalNotices?.length ? ` ATTENTION : ${route.properties.criticalNotices[0]}` : '';
   return `${action} · ${traffic} · ${official}.${warning} Les panneaux et règles locales restent prioritaires.`;
@@ -368,64 +423,12 @@ const restrictionPolygons = (restrictions, destinationPoint) => restrictions
     const dx = b[0] - a[0]; const dy = b[1] - a[1];
     const length = Math.hypot(dx, dy) || 1;
     const nx = -dy / length * 8; const ny = dx / length * 8;
-    const ring = [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny],
-      [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny], [a[0] + nx, a[1] + ny]]
-      .map(([x, y]) => [(x / 6_378_137) * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6_378_137)) - Math.PI / 2) * 180 / Math.PI]);
-    return { type: 'Feature', properties: { classe: item.code }, geometry: { type: 'Polygon', coordinates: [ring] } };
-  })).slice(0, 300);
-const requestValhallaRoute = async (from, blockedFeatures = []) => {
-  const profile = getTruckProfile();
-  const request = {
-    locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
-    costing: 'truck', units: 'kilometers', language: 'fr-FR',
-    costing_options: { truck: {
-      height: profile.height * 0.3048, width: profile.width * 0.0254,
-      length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
-      exclude_restricted: true, hgv_no_access_penalty: 43200,
-    } },
-    ...(blockedFeatures.length ? { exclude_polygons: { type: 'FeatureCollection', features: blockedFeatures } } : {}),
-  };
-  const response = await fetch('https://valhalla1.openstreetmap.de/route', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-Id': 'montreal-truck-gps-personal' },
-    body: JSON.stringify(request),
-  });
-  if (!response.ok) throw new Error('truck routing service unavailable');
-  const result = await response.json();
-  const trip = result.trip;
-  if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || 'truck route not found');
-  const legs = trip.legs.map((leg) => {
-    const coordinates = decodePolyline6(leg.shape);
-    return {
-      geometry: { type: 'LineString', coordinates },
-      steps: (leg.maneuvers || []).map((maneuver) => {
-        const point = coordinates[Math.min(maneuver.begin_shape_index || 0, coordinates.length - 1)];
-        return {
-          distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
-          name: maneuver.street_names?.[0] || '',
-          maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
-          verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
-        };
-      }),
-    };
-  });
-  const coordinates = legs.flatMap((leg, index) => index ? leg.geometry.coordinates.slice(1) : leg.geometry.coordinates);
-  return { geometry: { type: 'LineString', coordinates }, distance: (trip.summary.length || 0) * 1000, duration: trip.summary.time || 0, legs };
-};
-const getRoute = async (from, { forNavigation = false } = {}) => {
-  let route = await requestValhallaRoute(from);
-  let restrictions = [];
-  let officialCheck = false;
-  let unresolvedOfficial = false;
-  try {
-    for (let pass = 0; pass < 3; pass += 1) {
-      const result = await getOfficialTruckRestrictions(route.geometry.coordinates);
-      restrictions = result.restrictions;
-      officialCheck = result.complete;
+    const ring = [[a[0] + nx, a[1] + ny], [b[0] + nx,…1637 tokens truncated…;
       if (!officialCheck) break;
       const polygons = restrictionPolygons(restrictions, destination.coordinates);
       if (!polygons.length) break;
       if (pass === 2) { unresolvedOfficial = true; break; }
-      route = await requestValhallaRoute(from, polygons);
+      route = await routeProvider(from, polygons);
     }
   } catch (error) {
     officialCheck = false;
@@ -433,7 +436,7 @@ const getRoute = async (from, { forNavigation = false } = {}) => {
   }
   if (!route.geometry.coordinates.length) throw new Error('truck route has no geometry');
   route.properties = {
-    officialCheck, liveTraffic: false, provider: 'valhalla',
+    officialCheck, liveTraffic: Boolean(route.properties?.liveTraffic), provider: tomtomKey ? 'tomtom' : 'valhalla',
     criticalNotices: unresolvedOfficial || !officialCheck
       ? ['Impossible de confirmer les restrictions officielles du MTMD pour tout ce trajet.'] : [],
   };
@@ -609,7 +612,9 @@ const startNavigation = () => {
     navigationPanel.hidden = false;
     routeSheet.classList.add('navigation-active');
     routeStateText.textContent = 'Navigation en cours';
-    message.textContent = 'Position GNSS du téléphone active. Garde l’écran ouvert; les entraves MTMD sont visibles, mais les bouchons ne sont pas mesurés.';
+    message.textContent = tomtomKey
+      ? 'Position GNSS active. Circulation TomTom en direct; le trajet sera réévalué toutes les 5 minutes.'
+      : 'Position GNSS du téléphone active. Garde l’écran ouvert; les bouchons ne sont pas mesurés.';
     locateButton.disabled = true;
     if (map.getLayer('truck-network-layer')) {
       map.setLayoutProperty('truck-network-layer', 'visibility', 'visible');
@@ -620,6 +625,20 @@ const startNavigation = () => {
       trafficLayerToggle.setAttribute('aria-pressed', 'true');
       map.getSource('mtmd-live-events-source').setTiles([mtmdTrafficTileUrl()]);
     }
+    if (tomtomKey && map.getLayer('tomtom-flow-layer')) {
+      map.setLayoutProperty('tomtom-flow-layer', 'visibility', 'visible');
+      map.setLayoutProperty('tomtom-incidents-layer', 'visibility', 'visible');
+      refreshTomTomTraffic();
+      trafficLegend.hidden = false;
+      trafficLayerToggle.setAttribute('aria-pressed', 'true');
+    }
+    if (refreshRouteTimer) window.clearInterval(refreshRouteTimer);
+    refreshRouteTimer = window.setInterval(() => {
+      if (navigationActive && lastGpsPoint && tomtomKey) {
+        refreshTomTomTraffic();
+        recalculateFrom(lastGpsPoint, { automatic: true });
+      }
+    }, 5 * 60_000);
     handleNavigationPosition(position);
     gpsWatchId = navigator.geolocation.watchPosition(handleNavigationPosition, () => {
       message.textContent = 'Position GPS perdue. Vérifie les réglages de localisation.';
@@ -657,8 +676,10 @@ routeConfirmButton.addEventListener('click', async () => {
     metrics.textContent = `${(route.distance / 1000).toFixed(1)} km · ${formatDuration(route.duration)}`;
     const caveat = document.createElement('small');
     caveat.textContent = route.properties?.officialCheck
-      ? 'Camion Valhalla · restrictions MTMD appliquées · entraves affichées · congestion non incluse'
-      : 'Camion Valhalla · vérification MTMD requise avant le démarrage';
+      ? tomtomKey
+        ? 'Camion TomTom · circulation en direct · contrôle MTMD autour du trajet'
+        : 'Camion Valhalla · restrictions MTMD appliquées · trafic en direct non disponible'
+      : 'Calcul camion · vérification MTMD requise avant le démarrage';
     routeSummary.append(metrics, caveat);
     routeSummary.hidden = false;
     routeCalculated = true;

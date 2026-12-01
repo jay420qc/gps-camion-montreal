@@ -4,9 +4,9 @@ PWA en français pour iPhone et Android : carte OpenStreetMap/MapLibre, position
 
 ## Calcul camion sans clé
 
-Le calculateur utilise Valhalla, un moteur libre qui calcule une route avec le profil camion et les données routières OpenStreetMap. Le réseau officiel du MTMD est interrogé autour de la route; l’app tente d’éviter les segments interdits et vérifie le détour. Si le service MTMD est inaccessible ou incomplet, le démarrage est bloqué plutôt que de prétendre que les restrictions ont été confirmées.
+Le calculateur utilise TomTom avec la circulation en direct et le profil camion lorsqu’une clé API est configurée dans le secret GitHub TOMTOM_API_KEY. Sans cette clé, l’app revient au serveur public Valhalla et n’intègre pas la congestion. Le réseau officiel du MTMD est interrogé autour de la route; l’app tente d’éviter les segments interdits et vérifie le détour. Si le service MTMD est inaccessible ou incomplet, le démarrage est bloqué plutôt que de prétendre que les restrictions ont été confirmées.
 
-Les travaux et avertissements du MTMD apparaissent sur la carte. Quand cette couche est affichée, elle se rafraîchit aux dix minutes; le GPS ne déclenche pas de requête d’itinéraire en continu. Le GNSS fournit la position du téléphone; il ne fournit ni les bouchons ni les fermetures. Dans cette version gratuite, les vitesses de congestion ne sont pas utilisées pour choisir la route et les entraves affichées ne sont pas automatiquement évitées par le calculateur. Le temps affiché est donc une estimation sans trafic en direct.
+Les vitesses, incidents et ralentissements TomTom, ainsi que les travaux et avertissements MTMD, peuvent apparaître sur la carte. Pendant la navigation, l’itinéraire TomTom est réévalué toutes les cinq minutes; un recalcul est aussi fait en cas de sortie de route. Le GNSS fournit la position du téléphone; il ne fournit pas lui-même les données de circulation.
 
 La Ville de Montréal publie aussi gratuitement un flux d’entraves en temps réel. Il couvre le territoire municipal, tandis que les travaux d’autres organisations peuvent relever du MTMD ou d’autres propriétaires de route. [Fiche officielle des entraves](https://www.donneesquebec.ca/recherche/dataset/vmtl-entraves-circulation) · [réseau de camionnage du MTMD](https://www.donneesquebec.ca/recherche/dataset/reseau-camionnage).
 
