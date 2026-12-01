@@ -281,7 +281,7 @@ const applyLanguage = () => {
   destinationQuery.placeholder = searchMode === 'origin'
     ? tr('Rechercher le point de départ…', 'Search for starting point…')
     : tr('Où va-t-on ? Adresse ou lieu', 'Where to? Address or place');
-  if (routeCalculated) updateRouteButton();
+  updateRouteButton();
   if (activeRoute && !routeSummary.hidden) {
     const metric = routeSummary.querySelector('span');
     const caveat = routeSummary.querySelector('small');
