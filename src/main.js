@@ -7,6 +7,7 @@ import './style.css';
 setWorkerUrl(workerUrl);
 
 let language = localStorage.getItem('truck-language-v1') === 'en' ? 'en' : 'fr';
+let routeMode = localStorage.getItem('route-mode-v1') === 'car' ? 'car' : 'truck';
 const tr = (french, english) => language === 'en' ? english : french;
 document.documentElement.lang = language;
 
@@ -34,6 +35,17 @@ const truckLegendClose = document.querySelector('#truck-legend-close');
 const trafficLayerToggle = document.querySelector('#traffic-layer-toggle');
 const trafficLegend = document.querySelector('#traffic-legend');
 const tomtomKey = import.meta.env.VITE_TOMTOM_API_KEY || '';
+const routeSummaryDescription = (route) => {
+  const mode = route.properties?.vehicleMode || routeMode;
+  if (mode === 'car') return route.properties?.liveTraffic
+    ? tr('Voiture · itinéraire le plus rapide · trafic en direct', 'Car · fastest route · live traffic')
+    : tr('Voiture · itinéraire le plus rapide · sans trafic en direct', 'Car · fastest route · no live traffic');
+  return route.properties?.officialCheck
+    ? route.properties?.liveTraffic
+      ? tr('Camion TomTom · circulation en direct · contrôle MTMD autour du trajet', 'TomTom truck routing · live traffic · MTMD check along route')
+      : tr('Camion Valhalla · restrictions MTMD appliquées · trafic en direct non disponible', 'Valhalla truck routing · MTMD restrictions applied · live traffic unavailable')
+    : tr('Calcul camion · vérification MTMD requise avant le démarrage', 'Truck route · MTMD verification required before starting');
+};
 const trafficTileUrl = (z, x, y, refreshedAt = 0) =>
   `https://api.tomtom.com/traffic/map/4/tile/flow/relative/${z}/${x}/${y}.png?key=${encodeURIComponent(tomtomKey)}&tileSize=256&refresh=${refreshedAt}`;
 const incidentTileUrl = (z, x, y, refreshedAt = 0) =>
@@ -217,6 +229,7 @@ const message = document.querySelector('#message');
 const locateButton = document.querySelector('#locate');
 let positionMarker;
 let positionMarkerElement = null;
+let positionMarkerMode = null;
 let destinationMarker;
 let origin = null;
 let destination = null;
@@ -244,6 +257,16 @@ const navigationGpsQuality = document.querySelector('#nav-gps-quality');
 const navigationRecalculate = document.querySelector('#nav-recalculate');
 const navigationStop = document.querySelector('#nav-stop');
 const languageToggle = document.querySelector('#language-toggle');
+const routeModeSelect = document.querySelector('#route-mode');
+const routeModeTruckButton = document.querySelector('#route-mode-truck');
+const routeModeCarButton = document.querySelector('#route-mode-car');
+const profilePanel = document.querySelector('#profile-panel');
+const profileOpen = document.querySelector('#profile-open');
+const setRouteModeControlsDisabled = (disabled) => {
+  routeModeSelect.disabled = disabled;
+  routeModeTruckButton.disabled = disabled;
+  routeModeCarButton.disabled = disabled;
+};
 let routeCalculated = false;
 let navigationActive = false;
 let activeRoute = null;
@@ -277,13 +300,18 @@ const updatePositionMarker = (point, heading) => {
     positionMarkerElement = document.createElement('div');
     positionMarkerElement.className = 'truck-direction-marker';
     positionMarkerElement.setAttribute('aria-hidden', 'true');
-    positionMarkerElement.innerHTML = '<span class="truck-direction-halo"></span><svg class="truck-direction-icon" viewBox="0 0 56 72" aria-hidden="true"><path class="truck-body" d="M17 25V12a11 11 0 0 1 22 0v13l5 7v29a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V32l5-7Z"/><rect class="truck-cargo" x="17" y="31" width="22" height="27" rx="2"/><path class="truck-cargo-ribs" d="M20 36h16m-16 5h16m-16 5h16m-16 5h16"/><path class="truck-cab" d="M17 12a11 11 0 0 1 22 0v14H17z"/><path class="truck-window" d="M21 12a7 7 0 0 1 14 0v5H21z"/><path class="truck-wheels" d="M12 34H9v8h3m32-8h3v8h-3m-29 9H9v6h3m32-6h3v6h-3"/><path class="truck-front" d="m28 3-4 7h8z"/></svg>';
     positionMarker = new Marker({ element: positionMarkerElement, anchor: 'center', rotationAlignment: 'viewport' })
       .setLngLat(point)
       .addTo(map);
-  } else {
-    positionMarker.setLngLat(point);
   }
+  if (positionMarkerMode !== routeMode) {
+    positionMarkerElement.classList.toggle('is-car', routeMode === 'car');
+    positionMarkerElement.innerHTML = routeMode === 'car'
+      ? '<span class="truck-direction-halo"></span><svg class="truck-direction-icon" viewBox="0 0 56 72" aria-hidden="true"><path class="car-body" d="M18 17q2-7 8-8h4q6 1 8 8l5 13v29q0 5-5 5H18q-5 0-5-5V30l5-13Z"/><path class="car-window" d="m20 18 3-5q1-2 4-2h2q3 0 4 2l3 5v12H20zM19 34h18v18H19z"/><path class="car-wheels" d="M13 31h4v9h-4m26-9h4v9h-4m-30 8h5v8H9m33-8h5v8h-5"/><path class="car-front" d="m28 5-4 6h8z"/></svg>'
+      : '<span class="truck-direction-halo"></span><svg class="truck-direction-icon" viewBox="0 0 56 72" aria-hidden="true"><path class="truck-body" d="M17 29V15a11 11 0 0 1 22 0v14l5 7v23a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V36l5-7Z"/><path class="truck-cargo" d="M16 31h24l4 5v22a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V36l4-5Z"/><path class="truck-cargo-side" d="m40 31 4 5v22a4 4 0 0 1-4 4z"/><path class="truck-cargo-ribs" d="M18 37h18m-18 5h18m-18 5h18m-18 5h18"/><path class="truck-cab" d="M17 15a11 11 0 0 1 22 0v14H17z"/><path class="truck-window" d="M20 13a8 8 0 0 1 16 0v6H20z"/><path class="truck-cab-roof" d="M19 22h18v6H19z"/><path class="truck-wheels" d="M12 34H9v8h3m32-8h3v8h-3m-29 9H9v6h3m32-6h3v6h-3"/><path class="truck-front" d="m28 3-4 7h8z"/><path class="truck-lights" d="M17 29h4m14 0h4"/></svg>';
+    positionMarkerMode = routeMode;
+  }
+  positionMarker.setLngLat(point);
   positionMarker.setRotation(Number.isFinite(heading) ? bearingDelta(map.getBearing(), heading) : 0);
   positionMarkerElement.classList.add('has-heading');
 };
@@ -304,11 +332,24 @@ const applyLanguage = () => {
   const attr = (selector, name, value) => { const element = document.querySelector(selector); if (element) element.setAttribute(name, value); };
   attr('.map-panel', 'aria-label', tr('Carte GPS de Montréal', 'Montreal truck GPS map'));
   attr('.brand-badge', 'aria-label', tr('GPS camion Montréal', 'Montreal truck GPS'));
-  attr('#profile-open', 'aria-label', tr('Modifier le profil du camion', 'Edit truck profile'));
+  attr('#profile-open', 'aria-label', tr('Modifier le type de trajet ou le profil véhicule', 'Change route type or vehicle profile'));
+  attr('#profile-panel', 'aria-label', tr('Type de trajet et profil du véhicule', 'Route type and vehicle profile'));
   attr('#destination-query', 'placeholder', tr('Où va-t-on ? Adresse ou lieu', 'Where to? Address or place'));
   set('label[for="destination-query"]', tr('Rechercher une adresse ou destination', 'Search an address or destination'));
   attr('#destination-search button[type="submit"]', 'aria-label', tr('Rechercher la destination', 'Search destination'));
-  set('.profile-open-label', tr('ISUZU · 20 PI', 'ISUZU · 20 FT'));
+  set('.profile-open-label', routeMode === 'car' ? tr('VOITURE', 'CAR') : tr('ISUZU · 20 PI', 'ISUZU · 20 FT'));
+  attr('#route-mode-switch', 'aria-label', tr('Choisir le type de véhicule', 'Choose vehicle type'));
+  attr('#route-mode-truck', 'aria-label', tr('Choisir le trajet camion', 'Choose truck route'));
+  attr('#route-mode-car', 'aria-label', tr('Choisir le trajet voiture', 'Choose car route'));
+  set('#route-mode-truck span', tr('Camion', 'Truck'));
+  set('#route-mode-car span', tr('Voiture', 'Car'));
+  routeModeTruckButton.setAttribute('aria-pressed', String(routeMode === 'truck'));
+  routeModeCarButton.setAttribute('aria-pressed', String(routeMode === 'car'));
+  set('label[for="route-mode"] span', tr('Type de trajet', 'Route type'));
+  routeModeSelect.options[0].textContent = tr('Camion · routes adaptées', 'Truck · truck-legal routes');
+  routeModeSelect.options[1].textContent = tr('Voiture · trajet le plus rapide', 'Car · fastest route');
+  routeModeSelect.value = routeMode;
+  profilePanel.classList.toggle('car-mode', routeMode === 'car');
   set('#truck-layer-toggle span:nth-child(2)', tr('Restrictions camions', 'Truck restrictions'));
   attr('#truck-layer-toggle', 'aria-label', tr('Afficher les restrictions camions', 'Show truck restrictions'));
   attr('#truck-layer-toggle', 'title', tr('Restrictions camions', 'Truck restrictions'));
@@ -353,7 +394,6 @@ const applyLanguage = () => {
   if (!routeCalculated && !navigationActive) {
     message.textContent = tr('Choisis une destination ou appuie sur le bouton de localisation.', 'Choose a destination or tap the location button.');
   }
-  set('.route-badge', tr('CAMION 20 PI', '20 FT TRUCK'));
   attr('#route-origin-picker', 'aria-label', tr('Choisir le point de départ', 'Choose starting point'));
   set('#route-origin-picker small', tr('DÉPART · TOUCHER POUR MODIFIER', 'START · TAP TO CHANGE'));
   if (!origin) set('#route-origin', tr('Choisir le départ', 'Choose starting point'));
@@ -370,8 +410,8 @@ const applyLanguage = () => {
   set('#nav-instruction-label', tr('PROCHAINE MANŒUVRE', 'NEXT TURN'));
   attr('#nav-gps-quality', 'title', tr('Précision estimée par le GPS du téléphone, en mètres', 'Estimated accuracy from the phone GPS, in metres'));
   set('#nav-recalculate', tr('Recalculer', 'Recalculate')); set('#nav-stop', tr('Terminer', 'End trip'));
-  set('.profile-panel-header small', tr('VOTRE VÉHICULE', 'YOUR VEHICLE'));
-  set('.profile-panel-header strong', tr('Isuzu caisse de 20 pi', 'Isuzu with 20 ft box'));
+  set('.profile-panel-header small', tr('TYPE DE TRAJET', 'ROUTE TYPE'));
+  set('.profile-panel-header strong', routeMode === 'car' ? tr('Voiture', 'Car') : tr('Isuzu caisse de 20 pi', 'Isuzu with 20 ft box'));
   attr('#profile-close', 'aria-label', tr('Fermer le profil', 'Close profile'));
   const formLabels = document.querySelectorAll('.field-grid label');
   const truckFields = language === 'fr'
@@ -391,11 +431,7 @@ const applyLanguage = () => {
     const metric = routeSummary.querySelector('span');
     const caveat = routeSummary.querySelector('small');
     if (metric) metric.textContent = `${(activeRoute.distance / 1000).toFixed(1)} km · ${formatDuration(activeRoute.duration)}`;
-    if (caveat) caveat.textContent = activeRoute.properties?.officialCheck
-      ? tomtomKey
-        ? tr('Camion TomTom · circulation en direct · contrôle MTMD autour du trajet', 'TomTom truck routing · live traffic · MTMD check along route')
-        : tr('Camion Valhalla · restrictions MTMD appliquées · trafic en direct non disponible', 'Valhalla truck routing · MTMD restrictions applied · live traffic unavailable')
-      : tr('Calcul camion · vérification MTMD requise avant le démarrage', 'Truck route · MTMD verification required before starting');
+    if (caveat) caveat.textContent = routeSummaryDescription(activeRoute);
   }
 };
 let sheetPointerStartY = null;
@@ -508,6 +544,12 @@ const formatDuration = (seconds) => {
   return minutes < 60 ? tr(`${minutes} min`, `${minutes} min`) : tr(`${Math.floor(minutes / 60)} h ${minutes % 60} min`, `${Math.floor(minutes / 60)} hr ${minutes % 60} min`);
 };
 const routeCapabilitiesMessage = (route, action = tr('Calcul terminé', 'Calculation complete')) => {
+  if (route.properties?.vehicleMode === 'car') {
+    const traffic = route.properties.liveTraffic
+      ? tr('circulation TomTom en direct appliquée', 'live TomTom traffic applied')
+      : tr('calcul sans trafic en direct', 'calculated without live traffic');
+    return `${action} · ${traffic}. ${tr('Le trajet est calculé pour une voiture.', 'The route is calculated for a car.')}`;
+  }
   const traffic = route.properties?.liveTraffic ? tr('circulation TomTom en direct appliquée', 'live TomTom traffic applied') : tr('calcul sans trafic en direct', 'calculated without live traffic');
   const official = route.properties?.officialCheck ? tr('restrictions MTMD vérifiées et appliquées', 'MTMD restrictions checked and applied') : tr('réseau officiel MTMD non vérifié', 'official MTMD network not verified');
   const warning = route.properties?.criticalNotices?.length ? ` ${tr('ATTENTION', 'WARNING')}: ${route.properties.criticalNotices[0]}` : '';
@@ -670,26 +712,27 @@ const restrictionPolygons = (restrictions, destinationPoint) => restrictions
       .map(([x, y]) => [(x / 6_378_137) * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6_378_137)) - Math.PI / 2) * 180 / Math.PI]);
     return { type: 'Feature', properties: { classe: item.code }, geometry: { type: 'Polygon', coordinates: [ring] } };
   })).slice(0, 300);
-const requestValhallaRoute = async (from, blockedFeatures = []) => {
+const requestValhallaRoute = async (from, blockedFeatures = [], mode = routeMode) => {
   const profile = getTruckProfile();
+  const costing = mode === 'car' ? 'auto' : 'truck';
   const request = {
     locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
-    costing: 'truck', units: 'kilometers', language: language === 'fr' ? 'fr-FR' : 'en-US',
-    costing_options: { truck: {
+    costing, units: 'kilometers', language: language === 'fr' ? 'fr-FR' : 'en-US',
+    ...(mode === 'truck' ? { costing_options: { truck: {
       height: profile.height * 0.3048, width: profile.width * 0.0254,
       length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
       exclude_restricted: true, hgv_no_access_penalty: 43200,
-    } },
-    ...(blockedFeatures.length ? { exclude_polygons: { type: 'FeatureCollection', features: blockedFeatures } } : {}),
+    } } } : {}),
+    ...(mode === 'truck' && blockedFeatures.length ? { exclude_polygons: { type: 'FeatureCollection', features: blockedFeatures } } : {}),
   };
   const response = await fetch('https://valhalla1.openstreetmap.de/route', {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-Id': 'montreal-truck-gps-personal' },
     body: JSON.stringify(request),
   });
-  if (!response.ok) throw new Error('truck routing service unavailable');
+  if (!response.ok) throw new Error(mode === 'car' ? 'car routing service unavailable' : 'truck routing service unavailable');
   const result = await response.json();
   const trip = result.trip;
-  if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || 'truck route not found');
+  if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || (mode === 'car' ? 'car route not found' : 'truck route not found'));
   let completedLegDistance = 0;
   const legs = trip.legs.map((leg) => {
     const coordinates = decodePolyline6(leg.shape);
@@ -717,17 +760,19 @@ const requestValhallaRoute = async (from, blockedFeatures = []) => {
   const coordinates = legs.flatMap((leg, index) => index ? leg.geometry.coordinates.slice(1) : leg.geometry.coordinates);
   return { geometry: { type: 'LineString', coordinates }, distance: (trip.summary.length || 0) * 1000, duration: trip.summary.time || 0, legs };
 };
-const requestTomTomRoute = async (from, blockedFeatures = []) => {
+const requestTomTomRoute = async (from, blockedFeatures = [], mode = routeMode) => {
   if (!tomtomKey) throw new Error('La clé TomTom n’est pas configurée');
   const profile = getTruckProfile();
   const locations = [from, destination.coordinates]
     .map(([lon, lat]) => `${lat},${lon}`).join(':');
   const url = new URL(`https://api.tomtom.com/routing/1/calculateRoute/${locations}/json`);
   const params = {
-    key: tomtomKey, routeType: 'fastest', traffic: 'true', travelMode: 'truck',
-    vehicleCommercial: 'true', vehicleLength: String(profile.length * 0.3048),
-    vehicleWidth: String(profile.width * 0.0254), vehicleHeight: String(profile.height * 0.3048),
-    vehicleWeight: String(Math.round(profile.gvwr * 0.45359237)),
+    key: tomtomKey, routeType: 'fastest', traffic: 'true', travelMode: mode === 'car' ? 'car' : 'truck',
+    ...(mode === 'truck' ? {
+      vehicleCommercial: 'true', vehicleLength: String(profile.length * 0.3048),
+      vehicleWidth: String(profile.width * 0.0254), vehicleHeight: String(profile.height * 0.3048),
+      vehicleWeight: String(Math.round(profile.gvwr * 0.45359237)),
+    } : {}),
     instructionsType: 'text', instructionAnnouncementPoints: 'all',
     language: language === 'fr' ? 'fr-CA' : 'en-CA', sectionType: 'traffic', computeTravelTimeFor: 'all',
   };
@@ -757,7 +802,7 @@ const requestTomTomRoute = async (from, blockedFeatures = []) => {
   }
   const data = await response.json();
   const sourceRoute = data.routes?.[0];
-  if (!sourceRoute?.legs?.length) throw new Error('TomTom n’a pas trouvé de trajet camion');
+  if (!sourceRoute?.legs?.length) throw new Error(mode === 'car' ? 'TomTom n’a pas trouvé de trajet voiture' : 'TomTom n’a pas trouvé de trajet camion');
   const points = sourceRoute.legs.flatMap((leg, index) => (leg.points || []).map((point, pointIndex) =>
     index && pointIndex === 0 ? null : [point.longitude, point.latitude]).filter(Boolean));
   const instructions = sourceRoute.guidance?.instructions || [];
@@ -792,33 +837,39 @@ const requestTomTomRoute = async (from, blockedFeatures = []) => {
   };
 };
 const getRoute = async (from, { forNavigation = false } = {}) => {
-  const routeProvider = tomtomKey ? requestTomTomRoute : requestValhallaRoute;
+  const mode = routeMode;
+  const routeProvider = (point, blockedFeatures = []) => tomtomKey
+    ? requestTomTomRoute(point, blockedFeatures, mode)
+    : requestValhallaRoute(point, blockedFeatures, mode);
   let route = await routeProvider(from);
   let restrictions = [];
   let officialCheck = false;
   let unresolvedOfficial = false;
-  try {
-    for (let pass = 0; pass < 3; pass += 1) {
-      const result = await getOfficialTruckRestrictions(route.geometry.coordinates);
-      restrictions = result.restrictions;
-      officialCheck = result.complete;
-      if (!officialCheck) break;
-      const polygons = restrictionPolygons(restrictions, destination.coordinates);
-      if (!polygons.length) break;
-      if (pass === 2) { unresolvedOfficial = true; break; }
-      route = await routeProvider(from, polygons);
+  if (mode === 'truck') {
+    try {
+      for (let pass = 0; pass < 3; pass += 1) {
+        const result = await getOfficialTruckRestrictions(route.geometry.coordinates);
+        restrictions = result.restrictions;
+        officialCheck = result.complete;
+        if (!officialCheck) break;
+        const polygons = restrictionPolygons(restrictions, destination.coordinates);
+        if (!polygons.length) break;
+        if (pass === 2) { unresolvedOfficial = true; break; }
+        route = await routeProvider(from, polygons);
+      }
+    } catch (error) {
+      officialCheck = false;
+      console.warn('MTMD truck restrictions could not be applied:', error);
     }
-  } catch (error) {
-    officialCheck = false;
-    console.warn('MTMD truck restrictions could not be applied:', error);
   }
-  if (!route.geometry.coordinates.length) throw new Error('truck route has no geometry');
+  if (!route.geometry.coordinates.length) throw new Error(mode === 'car' ? 'car route has no geometry' : 'truck route has no geometry');
   route.properties = {
-    officialCheck, liveTraffic: Boolean(route.properties?.liveTraffic), provider: tomtomKey ? 'tomtom' : 'valhalla',
-    criticalNotices: unresolvedOfficial || !officialCheck
+    vehicleMode: mode, officialCheck: mode === 'truck' ? officialCheck : null,
+    liveTraffic: Boolean(route.properties?.liveTraffic), provider: tomtomKey ? 'tomtom' : 'valhalla',
+    criticalNotices: mode === 'truck' && (unresolvedOfficial || !officialCheck)
       ? [tr('Impossible de confirmer les restrictions officielles du MTMD pour tout ce trajet.', 'Unable to confirm all official MTMD truck restrictions for this route.')] : [],
   };
-  return { route, provider: 'valhalla', forNavigation };
+  return { route, provider: route.properties.provider, forNavigation };
 };
 const renderRoute = (route, { fit = true } = {}) => {
   const coordinates = route.geometry.coordinates;
@@ -1038,7 +1089,10 @@ const updateNavigationStep = (point, { speak = true } = {}) => {
 const recalculateFrom = async (point, { fit = false, automatic = false, allowUnverified = false } = {}) => {
   if (rerouteInFlight || !destination) return false;
   rerouteInFlight = true;
-  message.textContent = automatic ? tr('Écart détecté : recalcul du trajet camion…', 'Off route: recalculating truck route…') : tr('Recalcul du trajet camion…', 'Recalculating truck route…');
+  const vehicle = routeMode === 'car' ? tr('voiture', 'car') : tr('camion', 'truck');
+  message.textContent = automatic
+    ? tr(`Écart détecté : recalcul du trajet ${vehicle}…`, `Off route: recalculating ${vehicle} route…`)
+    : tr(`Recalcul du trajet ${vehicle}…`, `Recalculating ${vehicle} route…`);
   routeStateText.textContent = tr('Recalcul en cours', 'Recalculating');
   try {
     const { route } = await getRoute(point, { forNavigation: true });
@@ -1112,6 +1166,7 @@ const stopNavigation = () => {
   screenWakeLock = null;
   if (window.speechSynthesis) window.speechSynthesis.cancel();
   navigationActive = false;
+  setRouteModeControlsDisabled(false);
   if (activeRoute && routeCalculated) renderRoute(activeRoute, { fit: false });
   map.easeTo({ bearing: 0, duration: 450 });
   locateButton.disabled = false;
@@ -1133,6 +1188,7 @@ const startNavigation = () => {
     message.textContent = tr('La localisation GPS n’est pas disponible dans ce navigateur.', 'GPS location is not available in this browser.');
     return;
   }
+  setRouteModeControlsDisabled(true);
   lastGpsPoint = null;
   lastGpsHeading = null;
   routeConfirmButton.disabled = true;
@@ -1141,10 +1197,12 @@ const startNavigation = () => {
     const point = [position.coords.longitude, position.coords.latitude];
     const ready = await recalculateFrom(point, { fit: true, allowUnverified: restrictionAcknowledge.checked });
     if (!ready) {
+      setRouteModeControlsDisabled(false);
       updateRouteButton();
       return;
     }
     navigationActive = true;
+    setRouteModeControlsDisabled(true);
     navigationBanner.hidden = false;
     navigationPanel.hidden = false;
     routeSheet.classList.add('navigation-active');
@@ -1153,10 +1211,10 @@ const startNavigation = () => {
     message.textContent = activeRoute?.properties?.criticalNotices?.length
       ? tr('Navigation active, mais le MTMD n’a pas confirmé toutes les restrictions. Suis les panneaux et interdictions camion.', 'Navigation is active, but MTMD has not confirmed all restrictions. Follow posted signs and truck prohibitions.')
       : tomtomKey
-      ? tr('Position GNSS active. Circulation TomTom en direct; le trajet sera réévalué toutes les 5 minutes.', 'GNSS location active. Live TomTom traffic; route will be refreshed every 5 minutes.')
+      ? tr('Position GNSS active. Le trafic TomTom est intégré et le trajet réévalué chaque minute.', 'GNSS location active. TomTom traffic is included and the route is refreshed every minute.')
       : tr('Position GNSS du téléphone active. Garde l’écran ouvert; les bouchons ne sont pas mesurés.', 'Phone GNSS location is active. Keep the screen open; traffic congestion is not measured.');
     locateButton.disabled = true;
-    if (map.getLayer('truck-network-layer')) {
+  if (map.getLayer('truck-network-layer') && routeMode === 'truck') {
       map.setLayoutProperty('truck-network-layer', 'visibility', 'visible');
       truckLayerToggle.setAttribute('aria-pressed', 'true');
     }
@@ -1174,11 +1232,8 @@ const startNavigation = () => {
     }
     if (refreshRouteTimer) window.clearInterval(refreshRouteTimer);
     refreshRouteTimer = window.setInterval(() => {
-      if (navigationActive && lastGpsPoint && tomtomKey) {
-        refreshTomTomTraffic();
-        recalculateFrom(lastGpsPoint, { automatic: true });
-      }
-    }, 5 * 60_000);
+      if (navigationActive && lastGpsPoint && tomtomKey) recalculateFrom(lastGpsPoint, { automatic: true });
+    }, 60_000);
     handleNavigationPosition(position, { forceCamera: true });
     gpsWatchId = navigator.geolocation.watchPosition(handleNavigationPosition, () => {
       updateGpsQuality(null);
@@ -1188,6 +1243,7 @@ const startNavigation = () => {
       try { screenWakeLock = await navigator.wakeLock.request('screen'); } catch { /* La navigation reste active si le verrou est indisponible. */ }
     }
   }, (error) => {
+    setRouteModeControlsDisabled(false);
     message.textContent = error.code === 1
       ? tr('Autorise la localisation pour démarrer le suivi GPS.', 'Allow location access to start GPS tracking.')
       : tr('Position GPS introuvable. Réessaie dans un endroit dégagé.', 'GPS location not found. Try again in an open area.');
@@ -1202,9 +1258,11 @@ routeConfirmButton.addEventListener('click', async () => {
     return;
   }
   routeConfirmButton.disabled = true;
-  routeConfirmButton.textContent = tr('Calcul du trajet camion…', 'Calculating truck route…');
+  setRouteModeControlsDisabled(true);
+  const vehicle = routeMode === 'car' ? tr('voiture', 'car') : tr('camion', 'truck');
+  routeConfirmButton.textContent = tr(`Calcul du trajet ${vehicle}…`, `Calculating ${vehicle} route…`);
   routeStateText.textContent = tr('Calcul du trajet', 'Calculating route');
-  message.textContent = tr('Calcul du trajet camion…', 'Calculating truck route…');
+  message.textContent = tr(`Calcul du trajet ${vehicle}…`, `Calculating ${vehicle} route…`);
   try {
   const { route } = await getRoute(origin.coordinates);
     activeRoute = route;
@@ -1219,11 +1277,7 @@ routeConfirmButton.addEventListener('click', async () => {
     const metrics = document.createElement('span');
     metrics.textContent = `${(route.distance / 1000).toFixed(1)} km · ${formatDuration(route.duration)}`;
     const caveat = document.createElement('small');
-    caveat.textContent = route.properties?.officialCheck
-      ? tomtomKey
-        ? tr('Camion TomTom · circulation en direct · contrôle MTMD autour du trajet', 'TomTom truck routing · live traffic · MTMD check along route')
-        : tr('Camion Valhalla · restrictions MTMD appliquées · trafic en direct non disponible', 'Valhalla truck routing · MTMD restrictions applied · live traffic unavailable')
-      : tr('Calcul camion · vérification MTMD requise avant le démarrage', 'Truck route · MTMD verification required before starting');
+    caveat.textContent = routeSummaryDescription(route);
     routeSummary.append(metrics, caveat);
     routeSummary.hidden = false;
     routeCalculated = true;
@@ -1232,8 +1286,9 @@ routeConfirmButton.addEventListener('click', async () => {
     message.textContent = routeCapabilitiesMessage(route);
   } catch (error) {
     routeStateText.textContent = tr('Trajet indisponible', 'Route unavailable');
-    message.textContent = tr(`Le calcul camion a échoué : ${error.message || 'vérifie la connexion puis réessaie.'}`, `Truck route calculation failed: ${error.message || 'check your connection and try again.'}`);
+    message.textContent = tr(`Le calcul pour ${vehicle} a échoué : ${error.message || 'vérifie la connexion puis réessaie.'}`, `${vehicle[0].toUpperCase()}${vehicle.slice(1)} route calculation failed: ${error.message || 'check your connection and try again.'}`);
   } finally {
+    if (!navigationActive) setRouteModeControlsDisabled(false);
     updateRouteButton();
   }
 });
@@ -1323,8 +1378,6 @@ destinationForm.addEventListener('submit', async (event) => {
 });
 
 const profileForm = document.querySelector('#truck-profile');
-const profilePanel = document.querySelector('#profile-panel');
-const profileOpen = document.querySelector('#profile-open');
 const closeProfile = () => {
   profilePanel.hidden = true;
   profileOpen.setAttribute('aria-expanded', 'false');
@@ -1335,6 +1388,35 @@ profileOpen.addEventListener('click', () => {
   profileOpen.setAttribute('aria-expanded', String(opening));
 });
 document.querySelector('#profile-close').addEventListener('click', closeProfile);
+const selectRouteMode = (selectedMode) => {
+  if (navigationActive) {
+    routeModeSelect.value = routeMode;
+    return;
+  }
+  const nextMode = selectedMode === 'car' ? 'car' : 'truck';
+  if (nextMode === routeMode) return;
+  routeMode = nextMode;
+  localStorage.setItem('route-mode-v1', routeMode);
+  applyLanguage();
+  if (map.getLayer('truck-network-layer') && routeMode === 'car') {
+    map.setLayoutProperty('truck-network-layer', 'visibility', 'none');
+    truckLayerToggle.setAttribute('aria-pressed', 'false');
+    truckLegend.hidden = true;
+  }
+  if (lastGpsPoint) updatePositionMarker(lastGpsPoint, lastGpsHeading ?? 0);
+  if (routeCalculated) {
+    clearPlannedRoute();
+    routeStateText.textContent = tr('Mode modifié · trajet à recalculer', 'Mode changed · route needs recalculating');
+    message.textContent = tr('Le type de véhicule a changé. Confirme à nouveau le trajet pour appliquer ce mode.', 'Vehicle type changed. Confirm the route again to apply this mode.');
+  } else {
+    message.textContent = routeMode === 'car'
+      ? tr('Mode voiture sélectionné : itinéraire le plus rapide avec le trafic en direct si disponible.', 'Car mode selected: fastest route with live traffic when available.')
+      : tr('Mode camion sélectionné : itinéraire adapté au profil et aux restrictions camion.', 'Truck mode selected: route adapted to the vehicle profile and truck restrictions.');
+  }
+};
+routeModeSelect.addEventListener('change', () => selectRouteMode(routeModeSelect.value));
+routeModeTruckButton.addEventListener('click', () => selectRouteMode('truck'));
+routeModeCarButton.addEventListener('click', () => selectRouteMode('car'));
 const savedProfile = localStorage.getItem('truck-profile-v1');
 if (savedProfile) {
   try {

@@ -79,7 +79,14 @@
           </button>
           <div class="route-header">
             <div class="route-state"><span class="route-state-dot"></span><span id="route-state-text">Prêt à préparer le trajet</span></div>
-            <span class="route-badge">CAMION 20 PI</span>
+            <div id="route-mode-switch" class="route-mode-switch" role="group" aria-label="Choisir le type de véhicule">
+              <button id="route-mode-truck" class="route-mode-option" type="button" aria-pressed="true" aria-label="Choisir le trajet camion">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v7h3v10H4V10h3z"/><path d="M7 10h10m-8-4h6m-7 8h8m-8 3h8"/></svg><span>Camion</span>
+              </button>
+              <button id="route-mode-car" class="route-mode-option" type="button" aria-pressed="false" aria-label="Choisir le trajet voiture">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l2 4 2 3v10h-3v-2H7v2H4V10l2-3z"/><path d="M7 8h10l1 4H6zM7 15h.01M17 15h.01"/></svg><span>Voiture</span>
+              </button>
+            </div>
           </div>
           <div class="route-points">
             <button id="route-origin-picker" class="route-stop start route-picker" type="button" aria-label="Choisir le point de départ">
@@ -104,8 +111,14 @@
           <div id="message" class="message" role="status" aria-live="polite">Choisis une destination ou appuie sur le bouton de localisation.</div>
         </section>
 
-        <section id="profile-panel" class="profile-panel" aria-label="Profil du camion" hidden>
-          <div class="profile-panel-header"><div><small>VOTRE VÉHICULE</small><strong>Isuzu caisse de 20 pi</strong></div><button id="profile-close" type="button" aria-label="Fermer le profil">×</button></div>
+        <section id="profile-panel" class="profile-panel" aria-label="Type de trajet et profil du véhicule" hidden>
+          <div class="profile-panel-header"><div><small>TYPE DE TRAJET</small><strong>Isuzu caisse de 20 pi</strong></div><button id="profile-close" type="button" aria-label="Fermer le profil">×</button></div>
+          <label class="route-mode-field" for="route-mode"><span>Type de trajet</span>
+            <select id="route-mode">
+              <option value="truck">Camion · routes adaptées</option>
+              <option value="car">Voiture · trajet le plus rapide</option>
+            </select>
+          </label>
           <form id="truck-profile" class="profile-form">
             <div class="field-grid">
               <label>Longueur totale <span>pi</span><input name="length" type="number" min="1" max="60" step="0.1" value="25" required /></label>
