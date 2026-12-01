@@ -488,9 +488,13 @@ const requestTomTomRoute = async (from, blockedFeatures = []) => {
       northEastCorner: { latitude: Math.max(...lats), longitude: Math.max(...longs) },
     }];
   }).slice(0, 10);
+  const postBody = {
+    supportingPoints: [from, destination.coordinates].map(([longitude, latitude]) => ({ latitude, longitude })),
+    ...(rectangles.length ? { avoidAreas: { rectangles } } : {}),
+  };
   const response = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(rectangles.length ? { avoidAreas: { rectangles } } : {}),
+    body: JSON.stringify(postBody),
     signal: AbortSignal.timeout(25_000),
   });
   if (!response.ok) {
