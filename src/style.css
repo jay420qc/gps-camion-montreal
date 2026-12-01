@@ -11,6 +11,7 @@ button { -webkit-tap-highlight-color: transparent; }
 #map { position: absolute; inset: 0; }
 .map-topbar { position: absolute; z-index: 3; top: max(12px, env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 .brand-badge, .profile-open { height: 46px; display: flex; align-items: center; border: 1px solid #ffffffa8; border-radius: 15px; background: #fffefaF2; box-shadow: 0 4px 18px #1d39352b; pointer-events: auto; }
+.language-toggle { height: 40px; min-width: 42px; margin-left: auto; margin-right: 7px; border: 1px solid #ffffffa8; border-radius: 13px; background: #fffefaF2; color: #254641; box-shadow: 0 4px 18px #1d39352b; pointer-events: auto; font-size: 11px; font-weight: 800; cursor: pointer; }
 .brand-badge { gap: 9px; padding: 5px 12px 5px 6px; }
 .brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: #163e3d; color: #d9eddf; font: 800 17px 'Manrope', sans-serif; }
 .brand-badge strong, .brand-badge small { display: block; }
