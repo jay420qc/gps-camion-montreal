@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 17026)
-Total output lines: 1229
-
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -563,7 +560,79 @@ const getOfficialTruckRestrictions = async (routeCoordinates) => {
   }
   const unique = new Map();
   for (const item of restrictions) {
-    const first = ite…1026 tokens truncated…    geometry: { type: 'LineString', coordinates },
+    const first = item.coordinates[0]; const last = item.coordinates.at(-1);
+    const key = `${item.code}:${first.join(',')}:${last.join(',')}`;
+    unique.set(key, item);
+  }
+  return { restrictions: [...unique.values()], complete };
+};
+const pointsToAvoid = (restrictions, destinationPoint) => {
+  const points = [];
+  for (const item of restrictions) {
+    for (let index = 0; index < item.coordinates.length - 1; index += 1) {
+      const a = item.coordinates[index]; const b = item.coordinates[index + 1];
+      const midpoint = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (item.code === '3' && distanceFromRoute(destinationPoint, [a, b]) < 60) continue;
+      if (item.code === '2' || item.code === '9' || item.code === '3' || item.code === '6') {
+        if (!points.some((point) => distanceMeters(point, midpoint) < 70)) points.push(midpoint);
+      }
+    }
+  }
+  return points.slice(0, 50);
+};
+const restrictionPolygons = (restrictions, destinationPoint) => restrictions
+  .filter((item) => !(item.code === '3' && distanceFromRoute(destinationPoint, item.coordinates) < 60))
+  .flatMap((item) => item.coordinates.slice(1).map((point, index) => {
+    const a = mercator(item.coordinates[index]); const b = mercator(point);
+    const dx = b[0] - a[0]; const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length * 8; const ny = dx / length * 8;
+    const ring = [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny],
+      [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny], [a[0] + nx, a[1] + ny]]
+      .map(([x, y]) => [(x / 6_378_137) * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6_378_137)) - Math.PI / 2) * 180 / Math.PI]);
+    return { type: 'Feature', properties: { classe: item.code }, geometry: { type: 'Polygon', coordinates: [ring] } };
+  })).slice(0, 300);
+const requestValhallaRoute = async (from, blockedFeatures = []) => {
+  const profile = getTruckProfile();
+  const request = {
+    locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
+    costing: 'truck', units: 'kilometers', language: language === 'fr' ? 'fr-FR' : 'en-US',
+    costing_options: { truck: {
+      height: profile.height * 0.3048, width: profile.width * 0.0254,
+      length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
+      exclude_restricted: true, hgv_no_access_penalty: 43200,
+    } },
+    ...(blockedFeatures.length ? { exclude_polygons: { type: 'FeatureCollection', features: blockedFeatures } } : {}),
+  };
+  const response = await fetch('https://valhalla1.openstreetmap.de/route', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-Id': 'montreal-truck-gps-personal' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('truck routing service unavailable');
+  const result = await response.json();
+  const trip = result.trip;
+  if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || 'truck route not found');
+  let completedLegDistance = 0;
+  const legs = trip.legs.map((leg) => {
+    const coordinates = decodePolyline6(leg.shape);
+    const cumulativeDistance = [0];
+    for (let index = 1; index < coordinates.length; index += 1) {
+      cumulativeDistance.push(cumulativeDistance[index - 1] + distanceMeters(coordinates[index - 1], coordinates[index]));
+    }
+    const steps = (leg.maneuvers || []).map((maneuver) => {
+      const shapeIndex = Math.min(maneuver.begin_shape_index || 0, coordinates.length - 1);
+      const point = coordinates[shapeIndex];
+      return {
+        routeOffsetInMeters: completedLegDistance + cumulativeDistance[shapeIndex],
+        distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
+        name: maneuver.street_names?.[0] || '',
+        maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
+        verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
+      };
+    });
+    completedLegDistance += cumulativeDistance.at(-1) || 0;
+    return {
+      geometry: { type: 'LineString', coordinates },
       steps,
     };
   });
