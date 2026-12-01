@@ -1171,10 +1171,14 @@ const handleNavigationPosition = (position, { forceCamera = false } = {}) => {
     maxProgressAdvance: Math.max(300, gpsMovement * 3 + accuracy * 2),
   });
   updateRemainingRoute();
-  if (position.coords.accuracy <= 60 && activeRoute?.geometry?.coordinates) {
+  if (accuracy <= 60 && activeRoute?.geometry?.coordinates) {
     const deviation = distanceFromRoute(point, activeRoute.geometry.coordinates);
-    offRouteReadings = deviation > 85 ? offRouteReadings + 1 : 0;
-    if (offRouteReadings >= 2 && Date.now() - lastRerouteAt > 25_000) recalculateFrom(point, { automatic: true });
+    const offRouteThreshold = Math.max(40, accuracy * 1.5);
+    offRouteReadings = deviation > offRouteThreshold ? offRouteReadings + 1 : 0;
+    const requiredReadings = accuracy <= 40 ? 1 : 2;
+    if (offRouteReadings >= requiredReadings && Date.now() - lastRerouteAt >= 5_000) {
+      recalculateFrom(point, { automatic: true });
+    }
   }
 };
 const stopNavigation = () => {
