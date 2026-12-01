@@ -495,7 +495,7 @@ const requestTomTomRoute = async (from, blockedFeatures = []) => {
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
-    throw new Error(detail.error?.description || 'service de calcul TomTom indisponible');
+    throw new Error(detail.detailedError?.message || detail.error?.description || `service de calcul TomTom indisponible (HTTP ${response.status})`);
   }
   const data = await response.json();
   const sourceRoute = data.routes?.[0];
