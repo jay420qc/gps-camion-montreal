@@ -215,6 +215,7 @@ window.setInterval(() => {
 const message = document.querySelector('#message');
 const locateButton = document.querySelector('#locate');
 let positionMarker;
+let positionMarkerElement = null;
 let destinationMarker;
 let origin = null;
 let destination = null;
@@ -229,6 +230,7 @@ const routeSummary = document.querySelector('#route-summary');
 const restrictionWarning = document.querySelector('#restriction-warning');
 const restrictionAcknowledge = document.querySelector('#restriction-acknowledge');
 const routeSheet = document.querySelector('.route-sheet');
+const routeSheetToggle = document.querySelector('#route-sheet-toggle');
 const mapPanel = document.querySelector('.map-panel');
 const navigationPanel = document.querySelector('#navigation-panel');
 const navigationInstruction = document.querySelector('#nav-instruction');
@@ -247,6 +249,7 @@ let currentStepIndex = 0;
 let lastProgressMeters = 0;
 let spokenStages = new Map();
 let lastGpsPoint = null;
+let lastGpsHeading = null;
 let gpsWatchId = null;
 let refreshRouteTimer = null;
 let screenWakeLock = null;
@@ -254,6 +257,32 @@ let rerouteInFlight = false;
 let offRouteReadings = 0;
 let lastRerouteAt = 0;
 const emptyRoute = { type: 'FeatureCollection', features: [] };
+const updatePositionMarker = (point, heading) => {
+  if (!positionMarkerElement) {
+    if (positionMarker) positionMarker.remove();
+    positionMarkerElement = document.createElement('div');
+    positionMarkerElement.className = 'truck-direction-marker';
+    positionMarkerElement.setAttribute('aria-hidden', 'true');
+    positionMarkerElement.innerHTML = '<span class="truck-direction-dot"></span><svg class="truck-direction-arrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 44 45 24 35 4 45Z" /><circle cx="24" cy="25" r="3" /></svg>';
+    positionMarker = new Marker({ element: positionMarkerElement, anchor: 'center', rotationAlignment: 'map' })
+      .setLngLat(point)
+      .addTo(map);
+  } else {
+    positionMarker.setLngLat(point);
+  }
+  if (Number.isFinite(heading)) {
+    positionMarker.setRotation(heading);
+    positionMarkerElement.classList.add('has-heading');
+  }
+};
+const setRouteSheetCollapsed = (collapsed) => {
+  routeSheet.classList.toggle('is-collapsed', collapsed);
+  mapPanel.classList.toggle('route-sheet-collapsed', collapsed);
+  routeSheetToggle.setAttribute('aria-expanded', String(!collapsed));
+  routeSheetToggle.setAttribute('aria-label', collapsed
+    ? tr('Agrandir le panneau de trajet', 'Expand trip panel')
+    : tr('Réduire le panneau de trajet', 'Collapse trip panel'));
+};
 const applyLanguage = () => {
   document.documentElement.lang = language;
   languageToggle.textContent = language === 'fr' ? 'EN' : 'FR';
@@ -269,7 +298,11 @@ const applyLanguage = () => {
   attr('#destination-search button[type="submit"]', 'aria-label', tr('Rechercher la destination', 'Search destination'));
   set('.profile-open-label', tr('ISUZU · 20 PI', 'ISUZU · 20 FT'));
   set('#truck-layer-toggle span:nth-child(2)', tr('Restrictions camions', 'Truck restrictions'));
+  attr('#truck-layer-toggle', 'aria-label', tr('Afficher les restrictions camions', 'Show truck restrictions'));
+  attr('#truck-layer-toggle', 'title', tr('Restrictions camions', 'Truck restrictions'));
   set('.traffic-label', tomtomKey ? tr('Trafic en direct', 'Live traffic') : tr('Entraves en direct', 'Live road events'));
+  attr('#traffic-layer-toggle', 'aria-label', tomtomKey ? tr('Afficher le trafic en direct', 'Show live traffic') : tr('Afficher les entraves en direct', 'Show live road events'));
+  attr('#traffic-layer-toggle', 'title', tomtomKey ? tr('Trafic en direct', 'Live traffic') : tr('Entraves en direct', 'Live road events'));
   set('.map-view-label', tr('Vue satellite 3D', '3D satellite view'));
   attr('#map-view-toggle', 'aria-label', tr('Basculer entre la carte et la vue satellite 3D', 'Switch between road map and 3D satellite view'));
   attr('#map-view-toggle', 'title', tr('L’image satellite utilise plus de données LTE.', 'Satellite imagery uses more mobile data.'));
@@ -293,6 +326,9 @@ const applyLanguage = () => {
     ? tr('Circulation et incidents TomTom en direct, plus travaux et avertissements officiels du MTMD.', 'Live TomTom traffic and incidents, plus official MTMD construction and warnings.')
     : tr('Travaux et avertissements officiels du MTMD. Aucune vitesse de congestion en direct configurée.', 'Official MTMD construction and warnings. Live congestion speeds are not configured.'));
   attr('.route-sheet', 'aria-label', tr('État du trajet', 'Trip status'));
+  routeSheetToggle.setAttribute('aria-label', routeSheet.classList.contains('is-collapsed')
+    ? tr('Agrandir le panneau de trajet', 'Expand trip panel')
+    : tr('Réduire le panneau de trajet', 'Collapse trip panel'));
   set('#route-state-text', navigationActive
     ? tr('Navigation en cours', 'Navigation in progress')
     : routeCalculated
@@ -348,6 +384,29 @@ const applyLanguage = () => {
       : tr('Calcul camion · vérification MTMD requise avant le démarrage', 'Truck route · MTMD verification required before starting');
   }
 };
+let sheetPointerStartY = null;
+let sheetDragHandled = false;
+routeSheetToggle.addEventListener('pointerdown', (event) => {
+  sheetPointerStartY = event.clientY;
+  sheetDragHandled = false;
+});
+routeSheetToggle.addEventListener('pointerup', (event) => {
+  if (sheetPointerStartY === null) return;
+  const deltaY = event.clientY - sheetPointerStartY;
+  if (Math.abs(deltaY) > 28) {
+    setRouteSheetCollapsed(deltaY > 0);
+    sheetDragHandled = true;
+  }
+  sheetPointerStartY = null;
+});
+routeSheetToggle.addEventListener('pointercancel', () => { sheetPointerStartY = null; });
+routeSheetToggle.addEventListener('click', () => {
+  if (sheetDragHandled) {
+    sheetDragHandled = false;
+    return;
+  }
+  setRouteSheetCollapsed(!routeSheet.classList.contains('is-collapsed'));
+});
 languageToggle.addEventListener('click', () => {
   language = language === 'fr' ? 'en' : 'fr';
   localStorage.setItem('truck-language-v1', language);
@@ -792,6 +851,15 @@ const distanceMeters = (a, b) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 };
+const bearingBetween = (from, to) => {
+  const rad = Math.PI / 180;
+  const lat1 = from[1] * rad;
+  const lat2 = to[1] * rad;
+  const deltaLon = (to[0] - from[0]) * rad;
+  const y = Math.sin(deltaLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+};
 const formatRouteDistance = (meters) => meters >= 1000
   ? `${new Intl.NumberFormat(language === 'fr' ? 'fr-CA' : 'en-CA', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(meters / 1000)} km`
   : `${Math.max(0, Math.round(meters / 10) * 10)} m`;
@@ -935,11 +1003,16 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
 };
 const handleNavigationPosition = (position) => {
   const point = [position.coords.longitude, position.coords.latitude];
+  const previousPoint = lastGpsPoint;
   lastGpsPoint = point;
+  let heading = position.coords.heading;
+  if (!Number.isFinite(heading) && previousPoint && position.coords.accuracy <= 40 && distanceMeters(previousPoint, point) > 5) {
+    heading = bearingBetween(previousPoint, point);
+  }
+  if (Number.isFinite(heading)) lastGpsHeading = heading;
   origin = { label: tr('Ma position actuelle', 'My current location'), coordinates: point };
   originLabel.textContent = origin.label;
-  if (positionMarker) positionMarker.setLngLat(point);
-  else positionMarker = new Marker({ color: '#4c876a' }).setLngLat(point).addTo(map);
+  updatePositionMarker(point, lastGpsHeading);
   if (distanceMeters(map.getCenter().toArray(), point) > 40) map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 15.5), duration: 500 });
   updateNavigationStep(point);
   if (position.coords.accuracy <= 60 && activeRoute?.geometry?.coordinates) {
@@ -975,6 +1048,8 @@ const startNavigation = () => {
     message.textContent = tr('La localisation GPS n’est pas disponible dans ce navigateur.', 'GPS location is not available in this browser.');
     return;
   }
+  lastGpsPoint = null;
+  lastGpsHeading = null;
   routeConfirmButton.disabled = true;
   routeConfirmButton.textContent = tr('Obtention de la position GPS…', 'Getting GPS location…');
   navigator.geolocation.getCurrentPosition(async (position) => {
@@ -1123,6 +1198,9 @@ destinationForm.addEventListener('submit', async (event) => {
         if (searchMode === 'origin') {
           origin = selected;
           if (positionMarker) positionMarker.remove();
+          positionMarker = null;
+          positionMarkerElement = null;
+          lastGpsHeading = null;
           positionMarker = new Marker({ color: '#4c876a' }).setLngLat(origin.coordinates).addTo(map);
           localStorage.setItem('truck-origin-v1', JSON.stringify(origin));
           originLabel.textContent = origin.label;
@@ -1207,10 +1285,13 @@ locateButton.addEventListener('click', () => {
   navigator.geolocation.getCurrentPosition(({ coords }) => {
     const point = [coords.longitude, coords.latitude];
     if (positionMarker) positionMarker.remove();
+    positionMarker = null;
+    positionMarkerElement = null;
+    lastGpsHeading = Number.isFinite(coords.heading) ? coords.heading : null;
     origin = { label: tr('Ma position actuelle', 'My current location'), coordinates: point };
     localStorage.setItem('truck-origin-v1', JSON.stringify(origin));
     originLabel.textContent = origin.label;
-    positionMarker = new Marker({ color: '#4c876a' }).setLngLat(point).addTo(map);
+    updatePositionMarker(point, lastGpsHeading);
     map.flyTo({ center: point, zoom: 15, essential: true });
     message.textContent = tr('Départ défini à ta position actuelle.', 'Starting point set to your current location.');
     routeStateText.textContent = destination ? tr('Départ et destination définis', 'Start and destination set') : tr('Départ défini', 'Starting point set');

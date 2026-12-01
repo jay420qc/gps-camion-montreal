@@ -65,7 +65,9 @@
         </section>
 
         <section class="route-sheet" aria-label="État du trajet">
-          <div class="sheet-grab" aria-hidden="true"></div>
+          <button id="route-sheet-toggle" class="sheet-grab" type="button" aria-label="Réduire le panneau de trajet" aria-expanded="true">
+            <span class="sheet-grab-bar" aria-hidden="true"></span><span class="sheet-grab-chevron" aria-hidden="true">⌄</span>
+          </button>
           <div class="route-header">
             <div class="route-state"><span class="route-state-dot"></span><span id="route-state-text">Prêt à préparer le trajet</span></div>
             <span class="route-badge">CAMION 20 PI</span>
