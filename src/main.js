@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 11637)
-Total output lines: 965
-
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -423,7 +420,128 @@ const restrictionPolygons = (restrictions, destinationPoint) => restrictions
     const dx = b[0] - a[0]; const dy = b[1] - a[1];
     const length = Math.hypot(dx, dy) || 1;
     const nx = -dy / length * 8; const ny = dx / length * 8;
-    const ring = [[a[0] + nx, a[1] + ny], [b[0] + nx,…1637 tokens truncated…;
+    const ring = [[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny],
+      [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny], [a[0] + nx, a[1] + ny]]
+      .map(([x, y]) => [(x / 6_378_137) * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6_378_137)) - Math.PI / 2) * 180 / Math.PI]);
+    return { type: 'Feature', properties: { classe: item.code }, geometry: { type: 'Polygon', coordinates: [ring] } };
+  })).slice(0, 300);
+const requestValhallaRoute = async (from, blockedFeatures = []) => {
+  const profile = getTruckProfile();
+  const request = {
+    locations: [from, destination.coordinates].map(([lon, lat]) => ({ lon, lat })),
+    costing: 'truck', units: 'kilometers', language: 'fr-FR',
+    costing_options: { truck: {
+      height: profile.height * 0.3048, width: profile.width * 0.0254,
+      length: profile.length * 0.3048, weight: profile.gvwr * 0.00045359237,
+      exclude_restricted: true, hgv_no_access_penalty: 43200,
+    } },
+    ...(blockedFeatures.length ? { exclude_polygons: { type: 'FeatureCollection', features: blockedFeatures } } : {}),
+  };
+  const response = await fetch('https://valhalla1.openstreetmap.de/route', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-Id': 'montreal-truck-gps-personal' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) throw new Error('truck routing service unavailable');
+  const result = await response.json();
+  const trip = result.trip;
+  if (trip?.status !== 0 || !trip.legs?.length) throw new Error(trip?.status_message || 'truck route not found');
+  const legs = trip.legs.map((leg) => {
+    const coordinates = decodePolyline6(leg.shape);
+    return {
+      geometry: { type: 'LineString', coordinates },
+      steps: (leg.maneuvers || []).map((maneuver) => {
+        const point = coordinates[Math.min(maneuver.begin_shape_index || 0, coordinates.length - 1)];
+        return {
+          distance: (maneuver.length || 0) * 1000, duration: maneuver.time || 0,
+          name: maneuver.street_names?.[0] || '',
+          maneuver: { location: point, type: valhallaManeuverType(maneuver.type), instruction: maneuver.instruction || maneuver.verbal_pre_transition_instruction || 'Continuez', modifier: '' },
+          verbal_pre_transition_instruction: maneuver.verbal_pre_transition_instruction,
+        };
+      }),
+    };
+  });
+  const coordinates = legs.flatMap((leg, index) => index ? leg.geometry.coordinates.slice(1) : leg.geometry.coordinates);
+  return { geometry: { type: 'LineString', coordinates }, distance: (trip.summary.length || 0) * 1000, duration: trip.summary.time || 0, legs };
+};
+const requestTomTomRoute = async (from, blockedFeatures = []) => {
+  if (!tomtomKey) throw new Error('La clé TomTom n’est pas configurée');
+  const profile = getTruckProfile();
+  const locations = [from, destination.coordinates]
+    .map(([lon, lat]) => `${lat},${lon}`).join(':');
+  const url = new URL(`https://api.tomtom.com/routing/1/calculateRoute/${locations}/json`);
+  const params = {
+    key: tomtomKey, routeType: 'fastest', traffic: 'true', travelMode: 'truck',
+    vehicleCommercial: 'true', vehicleLength: String(profile.length * 0.3048),
+    vehicleWidth: String(profile.width * 0.0254), vehicleHeight: String(profile.height * 0.3048),
+    vehicleWeight: String(Math.round(profile.gvwr * 0.45359237)),
+    instructionsType: 'text', instructionAnnouncementPoints: 'all',
+    language: 'fr-CA', sectionType: 'traffic', computeTravelTimeFor: 'all',
+  };
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  const rectangles = blockedFeatures.flatMap((feature) => {
+    const points = feature.geometry?.coordinates?.[0] || [];
+    if (!points.length) return [];
+    const longs = points.map((point) => point[0]);
+    const lats = points.map((point) => point[1]);
+    return [{
+      southWestCorner: { latitude: Math.min(...lats), longitude: Math.min(...longs) },
+      northEastCorner: { latitude: Math.max(...lats), longitude: Math.max(...longs) },
+    }];
+  }).slice(0, 10);
+  const response = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(rectangles.length ? { avoidAreas: { rectangles } } : {}),
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(detail.error?.description || 'service de calcul TomTom indisponible');
+  }
+  const data = await response.json();
+  const sourceRoute = data.routes?.[0];
+  if (!sourceRoute?.legs?.length) throw new Error('TomTom n’a pas trouvé de trajet camion');
+  const points = sourceRoute.legs.flatMap((leg, index) => (leg.points || []).map((point, pointIndex) =>
+    index && pointIndex === 0 ? null : [point.longitude, point.latitude]).filter(Boolean));
+  const instructions = sourceRoute.guidance?.instructions || [];
+  const steps = instructions.map((instruction, index) => {
+    const previousOffset = instructions[index - 1]?.routeOffsetInMeters || 0;
+    const previousTime = instructions[index - 1]?.travelTimeInSeconds || 0;
+    const point = instruction.point || points[instruction.pointIndex] || points[0];
+    return {
+      distance: Math.max(0, (instruction.routeOffsetInMeters || 0) - previousOffset),
+      duration: Math.max(0, (instruction.travelTimeInSeconds || 0) - previousTime),
+      name: instruction.street || '',
+      maneuver: {
+        location: [point.longitude, point.latitude],
+        type: instruction.instructionType === 'ARRIVE' ? 'arrive' : 'turn',
+        instruction: instruction.message || 'Continuez',
+      },
+    };
+  });
+  const summary = sourceRoute.summary;
+  const legs = sourceRoute.legs.map((leg) => ({
+    geometry: { type: 'LineString', coordinates: leg.points.map((point) => [point.longitude, point.latitude]) },
+    steps,
+  }));
+  return {
+    geometry: { type: 'LineString', coordinates: points },
+    distance: summary.lengthInMeters,
+    duration: summary.travelTimeInSeconds,
+    legs,
+    properties: { liveTraffic: true, trafficDelayInSeconds: summary.trafficDelayInSeconds || 0 },
+  };
+};
+const getRoute = async (from, { forNavigation = false } = {}) => {
+  const routeProvider = tomtomKey ? requestTomTomRoute : requestValhallaRoute;
+  let route = await routeProvider(from);
+  let restrictions = [];
+  let officialCheck = false;
+  let unresolvedOfficial = false;
+  try {
+    for (let pass = 0; pass < 3; pass += 1) {
+      const result = await getOfficialTruckRestrictions(route.geometry.coordinates);
+      restrictions = result.restrictions;
+      officialCheck = result.complete;
       if (!officialCheck) break;
       const polygons = restrictionPolygons(restrictions, destination.coordinates);
       if (!polygons.length) break;
