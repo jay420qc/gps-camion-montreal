@@ -36,13 +36,13 @@
 
         <div class="map-controls">
           <button id="map-view-toggle" class="map-view-toggle" type="button" aria-pressed="false" title="L’image satellite utilise plus de données LTE.">
-            <span class="map-view-icon" aria-hidden="true">▧</span><span class="map-view-label">Vue satellite 3D</span><span class="switch" aria-hidden="true"></span>
+            <span class="map-view-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m12 3 8.5 4.6L12 12.2 3.5 7.6 12 3Z"/><path d="m3.5 12 8.5 4.6 8.5-4.6M3.5 16.4 12 21l8.5-4.6M12 12.2V21"/></svg></span><span class="map-view-label">Vue satellite 3D</span><span class="switch" aria-hidden="true"></span>
           </button>
           <button id="truck-layer-toggle" class="truck-layer-toggle" type="button" aria-pressed="false" disabled>
-            <span class="layer-icon" aria-hidden="true">▤</span><span>Restrictions camions</span><span class="switch" aria-hidden="true"></span>
+            <span class="layer-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 6.5h10.5v11H3zM13.5 10h4l3.5 3.5v4h-7.5zM6.2 17.5v1M17.3 17.5v1"/><circle cx="7" cy="18.5" r="1.5"/><circle cx="17.5" cy="18.5" r="1.5"/><path class="truck-slash" d="m4.5 4.5 15 15"/></svg></span><span>Restrictions camions</span><span class="switch" aria-hidden="true"></span>
           </button>
           <button id="traffic-layer-toggle" class="traffic-layer-toggle" type="button" aria-pressed="false" disabled>
-            <span class="traffic-dot" aria-hidden="true"></span><span class="traffic-label">Entraves en direct</span><span class="switch" aria-hidden="true"></span>
+            <span class="traffic-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M8.5 3 6 21M15.5 3 18 21M12 5v2m0 4v2m0 4v2"/></svg></span><span class="traffic-label">Entraves en direct</span><span class="switch" aria-hidden="true"></span>
           </button>
           <button id="locate" class="locate-button" type="button" aria-label="Me localiser" title="Me localiser">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"/></svg>
@@ -94,7 +94,7 @@
               <strong id="nav-instruction">Préparation de la navigation…</strong>
               <span id="nav-distance"></span>
             </div>
-            <div class="navigation-metrics"><span id="nav-eta">—</span><span id="nav-remaining">—</span></div>
+            <div class="navigation-metrics"><span id="nav-eta">—</span><span id="nav-remaining">—</span><span id="nav-gps-quality" class="gps-quality" data-quality="unknown" title="Précision estimée par le GPS du téléphone">GPS —</span></div>
             <div class="navigation-actions"><button id="nav-recalculate" type="button">Recalculer</button><button id="nav-stop" type="button">Terminer</button></div>
           </section>
           <button id="route-confirm" class="route-confirm" type="button" disabled>Confirmer et calculer le trajet</button>

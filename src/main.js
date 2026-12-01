@@ -1,4 +1,5 @@
 import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl';
+import { gpsAccuracyStatus } from './gps-quality.js';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import './style.css';
@@ -238,6 +239,7 @@ const navigationDistance = document.querySelector('#nav-distance');
 const navigationTurnIcon = document.querySelector('#nav-turn-icon');
 const navigationEta = document.querySelector('#nav-eta');
 const navigationRemaining = document.querySelector('#nav-remaining');
+const navigationGpsQuality = document.querySelector('#nav-gps-quality');
 const navigationRecalculate = document.querySelector('#nav-recalculate');
 const navigationStop = document.querySelector('#nav-stop');
 const languageToggle = document.querySelector('#language-toggle');
@@ -257,6 +259,16 @@ let rerouteInFlight = false;
 let offRouteReadings = 0;
 let lastRerouteAt = 0;
 const emptyRoute = { type: 'FeatureCollection', features: [] };
+const updateGpsQuality = (accuracy) => {
+  const status = gpsAccuracyStatus(accuracy);
+  if (status.quality === 'unknown') {
+    navigationGpsQuality.textContent = tr('GPS indisponible', 'GPS unavailable');
+    navigationGpsQuality.dataset.quality = status.quality;
+    return;
+  }
+  navigationGpsQuality.textContent = `GPS ±${status.meters} m`;
+  navigationGpsQuality.dataset.quality = status.quality;
+};
 const updatePositionMarker = (point, heading) => {
   if (!positionMarkerElement) {
     if (positionMarker) positionMarker.remove();
@@ -355,6 +367,7 @@ const applyLanguage = () => {
   attr('#restriction-warning', 'aria-label', tr('Restrictions camion à vérifier', 'Truck restrictions to check'));
   attr('#navigation-panel', 'aria-label', tr('Navigation en cours', 'Navigation in progress'));
   set('#nav-instruction-label', tr('PROCHAINE MANŒUVRE', 'NEXT TURN'));
+  attr('#nav-gps-quality', 'title', tr('Précision estimée par le GPS du téléphone, en mètres', 'Estimated accuracy from the phone GPS, in metres'));
   set('#nav-recalculate', tr('Recalculer', 'Recalculate')); set('#nav-stop', tr('Terminer', 'End trip'));
   set('.profile-panel-header small', tr('VOTRE VÉHICULE', 'YOUR VEHICLE'));
   set('.profile-panel-header strong', tr('Isuzu caisse de 20 pi', 'Isuzu with 20 ft box'));
@@ -1003,6 +1016,7 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
 };
 const handleNavigationPosition = (position) => {
   const point = [position.coords.longitude, position.coords.latitude];
+  updateGpsQuality(position.coords.accuracy);
   const previousPoint = lastGpsPoint;
   lastGpsPoint = point;
   let heading = position.coords.heading;
@@ -1095,6 +1109,7 @@ const startNavigation = () => {
     }, 5 * 60_000);
     handleNavigationPosition(position);
     gpsWatchId = navigator.geolocation.watchPosition(handleNavigationPosition, () => {
+      updateGpsQuality(null);
       message.textContent = tr('Position GPS perdue. Vérifie les réglages de localisation.', 'GPS location lost. Check location settings.');
     }, { enableHighAccuracy: true, maximumAge: 1_000, timeout: 20_000 });
     if (navigator.wakeLock?.request) {
