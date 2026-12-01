@@ -320,19 +320,22 @@ button:focus-visible, input:focus-visible { outline: 3px solid #4ca58a; outline-
 .map-panel.route-sheet-collapsed .traffic-legend { bottom: calc(64px + env(safe-area-inset-bottom)); }
 
 .truck-direction-marker {
-  position: relative; display: grid; place-items: center; width: 48px; height: 48px; pointer-events: none;
+  position: relative; display: grid; place-items: center; width: 48px; height: 56px; pointer-events: none;
 }
-.truck-direction-dot {
-  position: absolute; width: 14px; height: 14px; border: 3px solid #fff; border-radius: 50%;
-  background: #176b59; box-shadow: 0 2px 8px #173c3566;
+.truck-direction-halo {
+  position: absolute; width: 30px; height: 30px; border: 2px solid #fff; border-radius: 50%;
+  background: #176b5933; box-shadow: 0 1px 7px #173c3555;
 }
-.truck-direction-arrow {
-  position: absolute; inset: 0; width: 48px; height: 48px; overflow: visible;
-  opacity: 0; filter: drop-shadow(0 2px 3px #173c3555); transition: opacity .15s ease;
+.truck-direction-icon {
+  position: absolute; inset: 0; width: 48px; height: 56px; overflow: visible;
+  filter: drop-shadow(0 2px 3px #173c3555);
 }
-.truck-direction-arrow path { fill: #176b59; stroke: #fff; stroke-width: 3; stroke-linejoin: round; }
-.truck-direction-arrow circle { fill: #fff; }
-.truck-direction-marker.has-heading .truck-direction-arrow { opacity: 1; }
+.truck-direction-icon .truck-body { fill: #176b59; stroke: #fff; stroke-width: 2.5; stroke-linejoin: round; }
+.truck-direction-icon .truck-cargo { fill: #dcebe3; stroke: #fff; stroke-width: 1.5; }
+.truck-direction-icon .truck-cab { fill: #176b59; stroke: #fff; stroke-width: 1.5; }
+.truck-direction-icon .truck-window { fill: #a3dfcd; stroke: #fff; stroke-width: 1; }
+.truck-direction-icon .truck-wheels { fill: none; stroke: #173e3d; stroke-width: 3.5; stroke-linecap: round; }
+.truck-direction-icon .truck-front { fill: #f5aa4b; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; }
 
 @media (max-width: 799px) {
   .map-topbar { top: max(8px, env(safe-area-inset-top)); left: 10px; right: 10px; gap: 6px; }

@@ -275,17 +275,15 @@ const updatePositionMarker = (point, heading) => {
     positionMarkerElement = document.createElement('div');
     positionMarkerElement.className = 'truck-direction-marker';
     positionMarkerElement.setAttribute('aria-hidden', 'true');
-    positionMarkerElement.innerHTML = '<span class="truck-direction-dot"></span><svg class="truck-direction-arrow" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 44 45 24 35 4 45Z" /><circle cx="24" cy="25" r="3" /></svg>';
+    positionMarkerElement.innerHTML = '<span class="truck-direction-halo"></span><svg class="truck-direction-icon" viewBox="0 0 48 56" aria-hidden="true"><path class="truck-body" d="M14 20v-9a10 10 0 0 1 20 0v9l5 6v22H9V26l5-6Z"/><path class="truck-cargo" d="M14 24h20v20H14z"/><path class="truck-cab" d="M14 11a10 10 0 0 1 20 0v9H14z"/><path class="truck-window" d="M18 11a6 6 0 0 1 12 0v5H18z"/><path class="truck-wheels" d="M9 29H6m3 11H6m36-11h-3m3 11h-3"/><path class="truck-front" d="m24 2-4 6h8z"/></svg>';
     positionMarker = new Marker({ element: positionMarkerElement, anchor: 'center', rotationAlignment: 'map' })
       .setLngLat(point)
       .addTo(map);
   } else {
     positionMarker.setLngLat(point);
   }
-  if (Number.isFinite(heading)) {
-    positionMarker.setRotation(heading);
-    positionMarkerElement.classList.add('has-heading');
-  }
+  positionMarker.setRotation(Number.isFinite(heading) ? heading : 0);
+  positionMarkerElement.classList.add('has-heading');
 };
 const setRouteSheetCollapsed = (collapsed) => {
   routeSheet.classList.toggle('is-collapsed', collapsed);
@@ -873,6 +871,22 @@ const bearingBetween = (from, to) => {
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(deltaLon);
   return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
 };
+const bearingAlongRoute = (point) => {
+  const coordinates = activeRoute?.geometry?.coordinates;
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+  let nearestIndex = 0;
+  let nearestDistance = Infinity;
+  coordinates.forEach((coordinate, index) => {
+    const distance = distanceMeters(point, coordinate);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = index;
+    }
+  });
+  return nearestIndex === coordinates.length - 1
+    ? bearingBetween(coordinates[nearestIndex - 1], coordinates[nearestIndex])
+    : bearingBetween(coordinates[nearestIndex], coordinates[nearestIndex + 1]);
+};
 const formatRouteDistance = (meters) => meters >= 1000
   ? `${new Intl.NumberFormat(language === 'fr' ? 'fr-CA' : 'en-CA', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(meters / 1000)} km`
   : `${Math.max(0, Math.round(meters / 10) * 10)} m`;
@@ -1014,20 +1028,23 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
     rerouteInFlight = false;
   }
 };
-const handleNavigationPosition = (position) => {
+const handleNavigationPosition = (position, { forceCamera = false } = {}) => {
   const point = [position.coords.longitude, position.coords.latitude];
   updateGpsQuality(position.coords.accuracy);
   const previousPoint = lastGpsPoint;
   lastGpsPoint = point;
-  let heading = position.coords.heading;
-  if (!Number.isFinite(heading) && previousPoint && position.coords.accuracy <= 40 && distanceMeters(previousPoint, point) > 5) {
+  let heading = Number.isFinite(position.coords.heading) && position.coords.heading >= 0 ? position.coords.heading : null;
+  if (heading === null && previousPoint && position.coords.accuracy <= 40 && distanceMeters(previousPoint, point) > 5) {
     heading = bearingBetween(previousPoint, point);
   }
+  if (heading === null) heading = bearingAlongRoute(point);
   if (Number.isFinite(heading)) lastGpsHeading = heading;
   origin = { label: tr('Ma position actuelle', 'My current location'), coordinates: point };
   originLabel.textContent = origin.label;
-  updatePositionMarker(point, lastGpsHeading);
-  if (distanceMeters(map.getCenter().toArray(), point) > 40) map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 15.5), duration: 500 });
+  updatePositionMarker(point, lastGpsHeading ?? 0);
+  if (forceCamera || distanceMeters(map.getCenter().toArray(), point) > 40) {
+    map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 16.2), duration: forceCamera ? 750 : 500 });
+  }
   updateNavigationStep(point);
   if (position.coords.accuracy <= 60 && activeRoute?.geometry?.coordinates) {
     const deviation = distanceFromRoute(point, activeRoute.geometry.coordinates);
@@ -1107,7 +1124,7 @@ const startNavigation = () => {
         recalculateFrom(lastGpsPoint, { automatic: true });
       }
     }, 5 * 60_000);
-    handleNavigationPosition(position);
+    handleNavigationPosition(position, { forceCamera: true });
     gpsWatchId = navigator.geolocation.watchPosition(handleNavigationPosition, () => {
       updateGpsQuality(null);
       message.textContent = tr('Position GPS perdue. Vérifie les réglages de localisation.', 'GPS location lost. Check location settings.');
