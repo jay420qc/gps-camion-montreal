@@ -956,7 +956,7 @@ const bearingAlongRoute = (point) => {
 const formatRouteDistance = (meters) => meters >= 1000
   ? `${new Intl.NumberFormat(language === 'fr' ? 'fr-CA' : 'en-CA', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(meters / 1000)} km`
   : `${Math.max(0, Math.round(meters / 10) * 10)} m`;
-const routeProgressMeters = (point, coordinates, minimumProgress = 0) => {
+const routeProgressMeters = (point, coordinates, minimumProgress = 0, maxSnapDistance = 100) => {
   let travelled = 0;
   let nearest = Infinity;
   let nearestProgress = 0;
@@ -973,14 +973,18 @@ const routeProgressMeters = (point, coordinates, minimumProgress = 0) => {
     const t = Math.max(0, Math.min(1, ((pointX - ax) * dx + (pointY - ay) * dy) / (dx * dx + dy * dy || 1)));
     const projected = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const progress = travelled + length * t;
-    if (progress >= minimumProgress && distanceMeters(point, projected) < nearest) {
-      nearest = distanceMeters(point, projected);
+    const snapDistance = distanceMeters(point, projected);
+    if (progress >= minimumProgress && snapDistance < nearest) {
+      nearest = snapDistance;
       nearestProgress = progress;
     }
     travelled += length;
   }
-  return nearestProgress;
+  return nearest <= maxSnapDistance ? nearestProgress : null;
 };
+const routeGeometryLength = (coordinates) => coordinates.slice(1).reduce(
+  (total, coordinate, index) => total + distanceMeters(coordinates[index], coordinate), 0,
+);
 const remainingRouteCoordinates = (coordinates, progressMeters) => {
   let travelled = 0;
   for (let index = 0; index < coordinates.length - 1; index += 1) {
@@ -1001,10 +1005,13 @@ const updateRemainingRoute = () => {
   if (!navigationActive || !activeRoute?.geometry?.coordinates?.length) return;
   const source = map.getSource('planned-route-source');
   if (!source) return;
+  const fullRoute = activeRoute.geometry.coordinates;
   if (lastProgressMeters - lastRenderedRouteProgressMeters < 12
-      && activeRoute.distance - lastProgressMeters > 12) return;
-  const coordinates = remainingRouteCoordinates(activeRoute.geometry.coordinates, lastProgressMeters);
-  source.setData(coordinates.length < 2 ? emptyRoute : {
+      && routeGeometryLength(fullRoute) - lastProgressMeters > 12) return;
+  const remaining = remainingRouteCoordinates(fullRoute, lastProgressMeters);
+  // Keep the route visible if GPS noise briefly snaps progress to the endpoint.
+  const coordinates = remaining.length >= 2 ? remaining : fullRoute;
+  source.setData({
     type: 'FeatureCollection',
     features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates } }],
   });
@@ -1050,12 +1057,16 @@ const turnSymbolFor = (step) => {
   if (type === 'turn') return '↱';
   return '↑';
 };
-const updateNavigationStep = (point, { speak = true } = {}) => {
+const updateNavigationStep = (point, { speak = true, accuracy = 50, maxProgressAdvance = Infinity } = {}) => {
   if (!routeSteps.length) return;
   const coordinates = activeRoute?.geometry?.coordinates || [];
   if (coordinates.length > 1) {
-    const progress = routeProgressMeters(point, coordinates, Math.max(0, lastProgressMeters - 60));
-    lastProgressMeters = Math.max(lastProgressMeters, progress);
+    const progress = routeProgressMeters(
+      point, coordinates, Math.max(0, lastProgressMeters - 60), Math.max(45, Math.min(120, accuracy * 1.5)),
+    );
+    if (Number.isFinite(progress) && progress <= lastProgressMeters + maxProgressAdvance) {
+      lastProgressMeters = Math.max(lastProgressMeters, progress);
+    }
   }
   while (currentStepIndex < routeSteps.length - 1) {
     const candidate = routeSteps[currentStepIndex + 1];
@@ -1097,9 +1108,11 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
   try {
     const { route } = await getRoute(point, { forNavigation: true });
     if (route.properties?.criticalNotices?.length && !allowUnverified) {
-      if (navigationActive) stopNavigation();
-      message.textContent = `${route.properties.criticalNotices[0]} ${tr('Je ne peux pas confirmer ce nouvel itinéraire camion.', 'I cannot confirm this new truck route.')}`;
-      routeStateText.textContent = tr('Route non vérifiée', 'Route not verified');
+      message.textContent = navigationActive
+        ? `${route.properties.criticalNotices[0]} ${tr('Le nouveau trajet camion n’est pas confirmé; je garde la navigation actuelle. Vérifie la signalisation.', 'The new truck route is unverified; current navigation is being kept. Check posted signs.')}`
+        : `${route.properties.criticalNotices[0]} ${tr('Je ne peux pas confirmer ce nouvel itinéraire camion.', 'I cannot confirm this new truck route.')}`;
+      routeStateText.textContent = navigationActive ? tr('Navigation maintenue', 'Navigation continuing') : tr('Route non vérifiée', 'Route not verified');
+      lastRerouteAt = Date.now();
       return false;
     }
     restrictionWarning.hidden = !route.properties?.criticalNotices?.length;
@@ -1107,6 +1120,7 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
     routeSteps = routeStepsFor(route);
     currentStepIndex = Math.max(0, routeSteps.findIndex((step) => step.maneuver?.type === 'depart'));
     lastProgressMeters = 0;
+    lastRenderedRouteProgressMeters = 0;
     spokenStages.clear();
     routeCalculated = true;
     renderRoute(route, { fit });
@@ -1122,6 +1136,7 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
   } catch {
     message.textContent = tr('Impossible de recalculer. Reste sur la route affichée et vérifie la signalisation.', 'Unable to recalculate. Follow the displayed route and check road signs.');
     routeStateText.textContent = tr('Recalcul indisponible', 'Recalculation unavailable');
+    lastRerouteAt = Date.now();
     return false;
   } finally {
     rerouteInFlight = false;
@@ -1129,8 +1144,10 @@ const recalculateFrom = async (point, { fit = false, automatic = false, allowUnv
 };
 const handleNavigationPosition = (position, { forceCamera = false } = {}) => {
   const point = [position.coords.longitude, position.coords.latitude];
+  const accuracy = Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : 50;
   updateGpsQuality(position.coords.accuracy);
   const previousPoint = lastGpsPoint;
+  const gpsMovement = previousPoint ? distanceMeters(previousPoint, point) : 0;
   lastGpsPoint = point;
   let heading = Number.isFinite(position.coords.heading) && position.coords.heading >= 0 ? position.coords.heading : null;
   if (heading === null && previousPoint && position.coords.accuracy <= 40 && distanceMeters(previousPoint, point) > 5) {
@@ -1149,7 +1166,10 @@ const handleNavigationPosition = (position, { forceCamera = false } = {}) => {
   if (needsCentering || needsRotation) {
     map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 16.2), bearing: cameraBearing, duration: forceCamera ? 750 : 550 });
   }
-  updateNavigationStep(point);
+  updateNavigationStep(point, {
+    accuracy,
+    maxProgressAdvance: Math.max(300, gpsMovement * 3 + accuracy * 2),
+  });
   updateRemainingRoute();
   if (position.coords.accuracy <= 60 && activeRoute?.geometry?.coordinates) {
     const deviation = distanceFromRoute(point, activeRoute.geometry.coordinates);
