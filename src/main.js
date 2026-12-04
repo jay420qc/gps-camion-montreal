@@ -260,8 +260,8 @@ const navigationBanner = document.querySelector('#navigation-banner');
 const navigationPanel = document.querySelector('#navigation-panel');
 const navigationInstruction = document.querySelector('#nav-instruction');
 const navigationDistance = document.querySelector('#nav-distance');
-const navigationSpeed = document.querySelector('#nav-speed');
-const navigationSpeedValue = document.querySelector('#nav-speed-value');
+const speedometer = document.querySelector('#speedometer');
+const speedValue = document.querySelector('#speed-value');
 const navigationTurnIcon = document.querySelector('#nav-turn-icon');
 const navigationLanes = document.querySelector('#nav-lanes');
 const navigationLanesDiagram = document.querySelector('#nav-lanes-diagram');
@@ -1349,8 +1349,8 @@ const handleNavigationPosition = (position, { forceCamera = false } = {}) => {
   const nextSpeedKmh = measuredSpeed * 3.6;
   displayedSpeedKmh = lastGpsTimestamp ? displayedSpeedKmh * 0.65 + nextSpeedKmh * 0.35 : nextSpeedKmh;
   lastGpsTimestamp = timestamp;
-  navigationSpeedValue.textContent = String(Math.round(displayedSpeedKmh));
-  navigationSpeed.setAttribute('aria-label', tr(`Vitesse actuelle : ${Math.round(displayedSpeedKmh)} km/h`, `Current speed: ${Math.round(displayedSpeedKmh)} km/h`));
+  speedValue.textContent = String(Math.round(displayedSpeedKmh));
+  speedometer.setAttribute('aria-label', tr(`Vitesse actuelle : ${Math.round(displayedSpeedKmh)} km/h`, `Current speed: ${Math.round(displayedSpeedKmh)} km/h`));
   lastGpsPoint = point;
   let heading = Number.isFinite(position.coords.heading) && position.coords.heading >= 0 ? position.coords.heading : null;
   if (heading === null && previousPoint && position.coords.accuracy <= 40 && distanceMeters(previousPoint, point) > 5) {
@@ -1397,7 +1397,8 @@ const stopNavigation = () => {
   navigationActive = false;
   navigationFollow = true;
   displayedSpeedKmh = 0;
-  navigationSpeedValue.textContent = '0';
+  speedValue.textContent = '0';
+  speedometer.hidden = true;
   lastGpsTimestamp = null;
   destinationMarker?.setDraggable(true);
   setRouteModeControlsDisabled(false);
@@ -1429,7 +1430,7 @@ const startNavigation = () => {
   lastGpsHeading = null;
   lastGpsTimestamp = null;
   displayedSpeedKmh = 0;
-  navigationSpeedValue.textContent = '0';
+  speedValue.textContent = '0';
   routeConfirmButton.disabled = true;
   routeConfirmButton.textContent = tr('Obtention de la position GPS…', 'Getting GPS location…');
   navigator.geolocation.getCurrentPosition(async (position) => {
@@ -1441,6 +1442,7 @@ const startNavigation = () => {
       return;
     }
     navigationActive = true;
+    speedometer.hidden = false;
     navigationFollow = true;
     navigationZoom = map.getMaxZoom();
     destinationMarker?.setDraggable(false);
