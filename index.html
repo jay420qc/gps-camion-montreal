@@ -14,6 +14,9 @@
     <main class="app-shell">
       <section class="map-panel" aria-label="Carte GPS de Montréal">
         <div id="map"></div>
+        <div id="speedometer" class="speedometer" role="status" aria-label="Vitesse actuelle : 0 km/h" hidden>
+          <strong id="speed-value">0</strong><span>km/h</span>
+        </div>
 
         <div class="map-topbar">
           <div class="brand-badge" aria-label="GPS camion Montréal">
@@ -112,7 +115,7 @@
             <label><input id="restriction-acknowledge" type="checkbox" /> J’ai vérifié et je veux démarrer quand même.</label>
           </section>
           <section id="navigation-panel" class="navigation-panel" aria-label="Navigation en cours" hidden>
-            <div class="navigation-metrics"><span id="nav-speed" class="navigation-speed" aria-label="Vitesse actuelle"><strong id="nav-speed-value">0</strong><small>km/h</small></span><span id="nav-eta">—</span><span id="nav-remaining">—</span><span id="nav-gps-quality" class="gps-quality" data-quality="unknown" title="Précision estimée par le GPS du téléphone">GPS —</span></div>
+            <div class="navigation-metrics"><span id="nav-eta">—</span><span id="nav-remaining">—</span><span id="nav-gps-quality" class="gps-quality" data-quality="unknown" title="Précision estimée par le GPS du téléphone">GPS —</span></div>
             <div class="navigation-actions"><button id="nav-recalculate" type="button">Recalculer</button><button id="nav-stop" type="button">Terminer</button></div>
           </section>
           <button id="route-confirm" class="route-confirm" type="button" disabled>Confirmer et calculer le trajet</button>
