@@ -37,6 +37,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .destination-results:not(:has(button)) { padding: 12px 8px; color: #6f7d77; font-size: 11px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .map-controls { position: absolute; z-index: 3; right: 14px; bottom: calc(258px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.speedometer { position: absolute; z-index: 4; bottom: calc(340px + env(safe-area-inset-bottom)); left: 12px; display: flex; width: 76px; height: 76px; flex-direction: column; align-items: center; justify-content: center; border: 1px solid #ffffffd9; border-radius: 13px; background: #fffefaF5; box-shadow: 0 5px 18px #1d39352b; color: #173e3d; font-variant-numeric: tabular-nums; }
+.speedometer[hidden] { display: none; }
+.speedometer strong { font: 800 27px/1 'Manrope', sans-serif; }
+.speedometer span { margin-top: 5px; color: #64786e; font-size: 10px; font-weight: 800; letter-spacing: .06em; }
 .truck-layer-toggle { height: 43px; display: flex; align-items: center; gap: 8px; border: 1px solid #ffffffb0; border-radius: 14px; padding: 0 10px; background: #fffefaF2; color: #284740; box-shadow: 0 3px 14px #203c3826; font-size: 10px; font-weight: 700; cursor: pointer; }
 .truck-layer-toggle:disabled { opacity: .7; cursor: wait; }
 .traffic-layer-toggle { height: 43px; display: flex; align-items: center; gap: 8px; border: 1px solid #ffffffb0; border-radius: 14px; padding: 0 10px; background: #fffefaF2; color: #284740; box-shadow: 0 3px 14px #203c3826; font-size: 10px; font-weight: 700; cursor: pointer; }
@@ -140,9 +144,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .lane-guidance-lane.is-recommended { border-color: #176b59; background: #176b59; color: white; box-shadow: 0 1px 4px #176b5940; }
 .map-panel.route-ready-mode:not(.route-searching) .destination-search { display: none; }
 .navigation-metrics { display: flex; justify-content: space-between; color: #72807a; font-size: 9px; }
-.navigation-speed { display: flex; align-items: baseline; gap: 3px; color: #163e3d; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.navigation-speed strong { font: 800 17px 'Manrope', sans-serif; }
-.navigation-speed small { color: #72807a; font-size: 8px; font-weight: 800; }
 .gps-quality { font-weight: 800; white-space: nowrap; }
 .gps-quality[data-quality="good"] { color: #2f7b55; }
 .gps-quality[data-quality="fair"] { color: #a36c1f; }
@@ -157,6 +158,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .restriction-warning input { width: 15px; height: 15px; flex: 0 0 15px; margin: 0; accent-color: #a56e1d; }
 .route-sheet.navigation-active .route-points, .route-sheet.navigation-active #route-summary, .route-sheet.navigation-active #route-confirm { display: none !important; }
 .map-panel.navigation-mode .map-controls { bottom: calc(340px + env(safe-area-inset-bottom)); }
+.map-panel.navigation-mode .speedometer { bottom: calc(190px + env(safe-area-inset-bottom)); }
 .map-panel.navigation-mode .traffic-legend, .map-panel.navigation-mode .truck-legend { bottom: calc(490px + env(safe-area-inset-bottom)); }
 .profile-panel { position: absolute; z-index: 6; top: calc(max(12px, env(safe-area-inset-top)) + 58px); right: 14px; width: min(360px, calc(100% - 28px)); max-height: calc(100dvh - 255px); overflow: auto; border: 1px solid #e5e9e2; border-radius: 20px; padding: 15px; background: #fffefaF7; box-shadow: 0 9px 30px #1d393533; }
 .profile-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 13px; }
@@ -189,6 +191,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .route-sheet { right: 22px; bottom: 22px; left: 22px; width: 370px; min-height: 240px; border-radius: 22px; padding: 11px 20px 16px; }
   .map-controls { right: 22px; bottom: 22px; }
   .map-panel.navigation-mode .map-controls { bottom: 22px; }
+  .map-panel.navigation-mode .speedometer { bottom: 276px; left: 22px; }
   .truck-legend { right: 22px; bottom: 132px; }
   .traffic-legend { right: 22px; bottom: 132px; }
   .profile-panel { top: 79px; right: 22px; }
@@ -364,6 +367,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #4ca58a; outline-
 .route-sheet.is-collapsed .sheet-grab { margin-bottom: 0; }
 .route-sheet.is-collapsed .sheet-grab-chevron { transform: rotate(180deg); }
 .map-panel.route-sheet-collapsed .map-controls { bottom: calc(64px + env(safe-area-inset-bottom)); }
+.map-panel.route-sheet-collapsed .speedometer { bottom: calc(64px + env(safe-area-inset-bottom)); }
 .map-panel.route-sheet-collapsed .truck-legend,
 .map-panel.route-sheet-collapsed .traffic-legend { bottom: calc(64px + env(safe-area-inset-bottom)); }
 
@@ -436,6 +440,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid #4ca58a; outline-
   .navigation-metrics { display: grid; grid-template-columns: auto 1fr 1fr auto; align-items: center; gap: 5px; }
   .map-panel.route-sheet-collapsed .map-controls,
   .map-panel.navigation-mode.route-sheet-collapsed .map-controls { bottom: calc(62px + env(safe-area-inset-bottom)); }
+  .map-panel.navigation-mode.route-sheet-collapsed .speedometer { bottom: calc(62px + env(safe-area-inset-bottom)); }
   .map-panel.route-sheet-collapsed .truck-legend,
   .map-panel.route-sheet-collapsed .traffic-legend { bottom: calc(62px + env(safe-area-inset-bottom)); }
 }
